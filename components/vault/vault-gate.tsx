@@ -1,26 +1,40 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { Copy, Download, LoaderCircle } from "lucide-react";
+import { Copy, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/logo";
-import { PasswordInput } from "@/components/password-input";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SignOutDialog } from "@/components/vault/account-dialogs";
+import {
+  DigitsInput,
+  EmailField,
+  FormMessage,
+  NewPasswordFields,
+  PasswordField,
+  readEmail,
+  readNewPassword,
+  readText,
+  SubmitButton,
+  useForm,
+  useWork,
+} from "@/components/vault/form";
+import { NewPin } from "@/components/vault/new-pin";
 import { NotesApp } from "@/components/vault/notes-app";
 import { useVaultActions, useVaultState } from "@/components/vault/vault-provider";
 import { appName } from "@/lib/site";
-import { MIN_PASSWORD_LENGTH, WrongSecretError } from "@/lib/vault/crypto";
+import { PIN_LENGTH } from "@/lib/vault/crypto";
 
-/** Decides what to show: set up, unlock, save the recovery key, or the notes. */
+/** Decides what to show: sign in, unlock, the steps after signing in, or the notes. */
 export function VaultGate() {
   const state = useVaultState();
 
   if (state.status === "loading") return null;
-  if (state.status === "open" && !state.newRecoveryKey) {
+  if (state.status === "open" && !state.setup) {
     return (
       // For useSearchParams. Only around the notes: around this whole component, React would load
       // it later than the provider and find a different screen than the server sent.
@@ -39,12 +53,13 @@ export function VaultGate() {
       <main className="mx-auto w-full max-w-md flex-1 px-4 py-10 sm:py-16">
         {state.status === "unavailable" && (
           <Intro title="Your browser is blocking storage">
-            Notes can&apos;t be saved in a private window or with storage turned off. Open {appName} in a normal window.
+            Notes can&apos;t be opened in a private window or with storage turned off. Open {appName} in a normal window.
           </Intro>
         )}
-        {state.status === "new" && <CreateForm />}
-        {state.status === "locked" && <LockedScreen />}
-        {state.status === "open" && state.newRecoveryKey && <SaveRecoveryKey recoveryKey={state.newRecoveryKey} />}
+        {state.status === "signed-out" && <SignedOutScreen />}
+        {state.status === "locked" && <LockedScreen key={state.account.userId} />}
+        {state.status === "open" && state.setup?.recoveryKey && <SaveRecoveryKey recoveryKey={state.setup.recoveryKey} />}
+        {state.status === "open" && state.setup && !state.setup.recoveryKey && <OfferPin raw={state.setup.raw} />}
       </main>
     </>
   );
@@ -59,136 +74,125 @@ function Intro({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-/** Runs a form's work once at a time and shows what went wrong. */
-function useSubmit(work: (form: FormData) => Promise<void>, wrongSecret: string) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+const TextButton = (props: React.ComponentProps<typeof Button>) => <Button type="button" variant="ghost" className="w-full" {...props} />;
 
-  const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (busy) return;
-    const form = new FormData(event.currentTarget);
-    setBusy(true);
-    setError(null);
-    try {
-      await work(form);
-    } catch (reason) {
-      if (reason instanceof WrongSecretError) setError(wrongSecret);
-      else if (reason instanceof FormError) setError(reason.message);
-      else {
-        console.error("[vault]", reason);
-        setError("Something went wrong. Try again.");
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, onSubmit };
+function SignedOutScreen() {
+  const [screen, setScreen] = useState<"sign-in" | "sign-up" | "recover">("sign-in");
+  if (screen === "sign-up") return <SignUp onBack={() => setScreen("sign-in")} />;
+  if (screen === "recover") return <RecoverForm onBack={() => setScreen("sign-in")} />;
+  return <SignInForm onNew={() => setScreen("sign-up")} onForgot={() => setScreen("recover")} />;
 }
 
-class FormError extends Error {}
-
-function readNewPassword(form: FormData): string {
-  const password = String(form.get("password"));
-  if (password.length < MIN_PASSWORD_LENGTH) throw new FormError(`Use at least ${MIN_PASSWORD_LENGTH} characters.`);
-  if (password !== form.get("repeat")) throw new FormError("The two passwords are different.");
-  return password;
-}
-
-function NewPasswordFields() {
+function SignInForm({ onNew, onForgot }: { onNew: () => void; onForgot: () => void }) {
+  const { signIn } = useVaultActions();
+  const { busy, error, onSubmit } = useForm((form) => signIn(readEmail(form), readText(form, "password")));
   return (
     <>
-      <div className="space-y-2">
-        <Label htmlFor="password">New password</Label>
-        <PasswordInput id="password" name="password" autoComplete="new-password" required aria-describedby="password-hint" />
-        <p id="password-hint" className="text-sm text-muted-foreground">
-          At least {MIN_PASSWORD_LENGTH} characters. A few random words work well.
-        </p>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="repeat">Repeat the password</Label>
-        <PasswordInput id="repeat" name="repeat" autoComplete="new-password" required />
-      </div>
-    </>
-  );
-}
-
-function SubmitButton({ busy, children }: { busy: boolean; children: React.ReactNode }) {
-  return (
-    <Button type="submit" size="lg" className="h-10 w-full" disabled={busy}>
-      {busy && <LoaderCircle className="animate-spin" />}
-      {children}
-    </Button>
-  );
-}
-
-const FormMessage = ({ error }: { error: string | null }) => (
-  <p role="alert" className="text-sm text-destructive empty:hidden">
-    {error}
-  </p>
-);
-
-function CreateForm() {
-  const { create } = useVaultActions();
-  const { busy, error, onSubmit } = useSubmit((form) => create(readNewPassword(form)), "");
-  return (
-    <>
-      <Intro title={`Set up ${appName}`}>Your password locks every note on this device. Nobody else can open them.</Intro>
+      <Intro title={`Sign in to ${appName}`}>Your notes are unlocked on this device. Nobody else can read them.</Intro>
       <form onSubmit={onSubmit} className="space-y-5">
-        <NewPasswordFields />
+        <EmailField />
+        <PasswordField />
         <FormMessage error={error} />
-        <SubmitButton busy={busy}>Create</SubmitButton>
-        <p className="rounded-lg border bg-card p-3 text-sm text-muted-foreground">
-          Test version: notes are saved only in this browser, not online yet.
-        </p>
+        <SubmitButton busy={busy}>Sign in</SubmitButton>
+        <TextButton onClick={onForgot}>Forgot your password?</TextButton>
       </form>
-    </>
-  );
-}
-
-function LockedScreen() {
-  const [recovering, setRecovering] = useState(false);
-  return recovering ? (
-    <RecoverForm onBack={() => setRecovering(false)} />
-  ) : (
-    <UnlockForm onForgot={() => setRecovering(true)} />
-  );
-}
-
-function UnlockForm({ onForgot }: { onForgot: () => void }) {
-  const { unlock } = useVaultActions();
-  const { busy, error, onSubmit } = useSubmit(
-    (form) => unlock({ password: String(form.get("password")) }),
-    "That password isn't right. Try again.",
-  );
-  return (
-    <>
-      <Intro title="Welcome back">Enter your password to unlock your notes.</Intro>
-      <form onSubmit={onSubmit} className="space-y-5">
-        <div className="space-y-2">
-          <Label htmlFor="password">Password</Label>
-          <PasswordInput id="password" name="password" autoComplete="current-password" required autoFocus />
-        </div>
-        <FormMessage error={error} />
-        <SubmitButton busy={busy}>Unlock</SubmitButton>
-        <Button type="button" variant="ghost" className="w-full" onClick={onForgot}>
-          Forgot your password?
+      <div className="mt-6 flex items-center justify-between gap-4 border-t pt-6">
+        <p className="text-sm text-muted-foreground">New here?</p>
+        <Button variant="outline" size="lg" onClick={onNew}>
+          Create an account
         </Button>
+      </div>
+    </>
+  );
+}
+
+function SignUp({ onBack }: { onBack: () => void }) {
+  const { sendCode } = useVaultActions();
+  const [details, setDetails] = useState<{ email: string; password: string } | null>(null);
+  const { busy, error, onSubmit } = useForm(async (form) => {
+    const next = { email: readEmail(form), password: readNewPassword(form) };
+    await sendCode(next.email);
+    setDetails(next);
+  });
+
+  if (details) return <EmailCode {...details} onBack={() => setDetails(null)} />;
+  return (
+    <>
+      <Intro title="Create an account">
+        Your password locks your notes before they leave this device, so not even {appName} can read them.
+      </Intro>
+      <form onSubmit={onSubmit} className="space-y-5">
+        <EmailField />
+        <NewPasswordFields label="Password" />
+        <FormMessage error={error} />
+        <SubmitButton busy={busy}>Continue</SubmitButton>
+        <TextButton onClick={onBack}>I already have an account</TextButton>
       </form>
     </>
   );
 }
 
-function RecoverForm({ onBack }: { onBack: () => void }) {
+function EmailCode({ email, password, onBack }: { email: string; password: string; onBack: () => void }) {
+  const { sendCode, signUp } = useVaultActions();
+  const [code, setCode] = useState("");
+  const { busy, error, run } = useWork();
+
+  const finish = (value: string) =>
+    run(async () => {
+      try {
+        await signUp(email, value, password);
+      } catch (reason) {
+        setCode("");
+        throw reason;
+      }
+    });
+  const again = () =>
+    run(async () => {
+      await sendCode(email);
+      toast.success("New code sent");
+    });
+
+  return (
+    <>
+      <Intro title="Check your email">
+        We sent a code with 6 digits to <span className="font-medium break-words text-foreground">{email}</span>. It works for 15 minutes.
+      </Intro>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void finish(code);
+        }}
+        className="space-y-5"
+      >
+        <DigitsInput length={6} label="Code from the email" value={code} onChange={setCode} onDone={finish} disabled={busy} />
+        <FormMessage error={error} />
+        <SubmitButton busy={busy}>Create account</SubmitButton>
+        <div className="grid grid-cols-2 gap-2">
+          <TextButton onClick={again} disabled={busy}>
+            Send a new code
+          </TextButton>
+          <TextButton onClick={onBack} disabled={busy}>
+            Change email
+          </TextButton>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function RecoverForm({ email, onBack }: { email?: string; onBack: () => void }) {
   const { recover } = useVaultActions();
-  const { busy, error, onSubmit } = useSubmit(async (form) => {
-    await recover(String(form.get("recovery-key")), readNewPassword(form));
+  const { busy, error, onSubmit } = useForm(async (form) => {
+    await recover(readEmail(form), readText(form, "recovery-key"), readNewPassword(form));
     toast.success("New password saved");
   }, "That recovery key isn't right. Check it and try again.");
   return (
     <>
-      <Intro title="Use your recovery key">Enter the key you saved when you started, then choose a new password.</Intro>
+      <Intro title="Use your recovery key">
+        Enter the key you saved when you made your account, then choose a new password. Your other devices are signed out.
+      </Intro>
       <form onSubmit={onSubmit} className="space-y-5">
+        <EmailField fixed={email} />
         <div className="space-y-2">
           <Label htmlFor="recovery-key">Recovery key</Label>
           <Input
@@ -199,16 +203,116 @@ function RecoverForm({ onBack }: { onBack: () => void }) {
             autoCapitalize="characters"
             spellCheck={false}
             required
-            autoFocus
           />
         </div>
         <NewPasswordFields />
         <FormMessage error={error} />
-        <SubmitButton busy={busy}>Save password and unlock</SubmitButton>
-        <Button type="button" variant="ghost" className="w-full" onClick={onBack}>
-          Back
-        </Button>
+        <SubmitButton busy={busy}>Save password and sign in</SubmitButton>
+        <TextButton onClick={onBack}>Back</TextButton>
       </form>
+    </>
+  );
+}
+
+/** This device has an account: open it with the PIN or the password. */
+function LockedScreen() {
+  const state = useVaultState();
+  const [screen, setScreen] = useState<"unlock" | "password" | "recover">("unlock");
+  const [signingOut, setSigningOut] = useState(false);
+  if (state.status !== "locked") return null;
+  const { account, notice } = state;
+
+  if (screen === "recover") return <RecoverForm email={account.email} onBack={() => setScreen("password")} />;
+  return (
+    <>
+      {account.pin && screen === "unlock" ? (
+        <PinForm onPassword={() => setScreen("password")} />
+      ) : (
+        <UnlockForm notice={notice} onForgot={() => setScreen("recover")} />
+      )}
+      <div className="mt-6 flex items-center justify-between gap-4 border-t pt-6">
+        <p className="min-w-0 truncate text-sm text-muted-foreground">{account.email}</p>
+        <Button variant="outline" size="lg" onClick={() => setSigningOut(true)}>
+          Sign out
+        </Button>
+      </div>
+      {signingOut && <SignOutDialog onClose={() => setSigningOut(false)} />}
+    </>
+  );
+}
+
+function PinForm({ onPassword }: { onPassword: () => void }) {
+  const { unlockPin } = useVaultActions();
+  const [pin, setPin] = useState("");
+  const { busy, error, run, setError } = useWork();
+
+  const check = (value: string) =>
+    run(async () => {
+      const problem = await unlockPin(value);
+      setPin("");
+      if (problem) setTimeout(() => setError(problem));
+    });
+
+  return (
+    <>
+      <Intro title="Welcome back">Enter your PIN to unlock your notes.</Intro>
+      <div className="space-y-5">
+        <DigitsInput
+          length={PIN_LENGTH}
+          label="PIN"
+          masked
+          value={pin}
+          onChange={(value) => {
+            setPin(value);
+            if (value) setError(null);
+          }}
+          onDone={check}
+          disabled={busy}
+        />
+        <FormMessage error={error} />
+        <TextButton onClick={onPassword} className="-ml-2.5 w-auto">
+          Use your password
+        </TextButton>
+      </div>
+    </>
+  );
+}
+
+function UnlockForm({ notice, onForgot }: { notice?: string; onForgot: () => void }) {
+  const { unlock } = useVaultActions();
+  const { busy, error, onSubmit } = useForm((form) => unlock(readText(form, "password")));
+  return (
+    <>
+      <Intro title="Welcome back">{notice ?? "Enter your password to unlock your notes."}</Intro>
+      <form onSubmit={onSubmit} className="space-y-5">
+        <PasswordField autoFocus />
+        <FormMessage error={error} />
+        <SubmitButton busy={busy}>Unlock</SubmitButton>
+        <TextButton onClick={onForgot}>Forgot your password?</TextButton>
+      </form>
+    </>
+  );
+}
+
+function OfferPin({ raw }: { raw: Uint8Array<ArrayBuffer> }) {
+  const { setPin, finishSetup } = useVaultActions();
+  return (
+    <>
+      <Intro title="Open faster with a PIN">
+        Only for this device. After five wrong tries it stops working and {appName} asks for your password.
+      </Intro>
+      <div className="space-y-6">
+        <NewPin
+          onSave={async (pin) => {
+            await setPin({ raw }, pin);
+            finishSetup();
+            toast.success("PIN saved");
+          }}
+        />
+        <TextButton onClick={finishSetup} className="-ml-2.5 w-auto">
+          Not now
+        </TextButton>
+      </div>
     </>
   );
 }

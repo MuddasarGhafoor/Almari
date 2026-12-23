@@ -5,12 +5,14 @@ import { FolderClosed, Inbox, Layers, Lock, NotebookText, Plus, Search, X, type 
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { AccountMenu, SyncBanner, SyncText } from "@/components/vault/account-menu";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/vault/dialogs";
 import { NoteCard } from "@/components/vault/note-card";
 import { NoteEditor } from "@/components/vault/note-editor";
 import { PlaceList } from "@/components/vault/place-list";
+import { TestNotesBanner } from "@/components/vault/test-notes";
 import { closeNote, goTo, openNote, usePlace, viewKey } from "@/components/vault/use-place";
-import { useVault, useVaultActions } from "@/components/vault/vault-provider";
+import { useSyncState, useVault, useVaultActions } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
 import {
   categoriesIn,
@@ -74,12 +76,12 @@ export function NotesApp() {
         <div className="flex-1 overflow-y-auto px-2 py-2">
           <PlaceList current={view} />
         </div>
-        <p className="border-t px-4 py-3 text-xs text-muted-foreground">Test version: saved only in this browser.</p>
+        <SyncText className="border-t px-4 py-3 text-xs text-muted-foreground" />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 border-b bg-background px-4 sm:px-6">
-          <div className="relative min-w-0 flex-1">
+        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-1 border-b bg-background px-4 sm:px-6">
+          <div className="relative mr-1 min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={query}
@@ -100,7 +102,10 @@ export function NotesApp() {
           <Button variant="ghost" size="icon-lg" onClick={lockNow} aria-label="Lock" title="Lock">
             <Lock />
           </Button>
+          <AccountMenu />
         </header>
+        <SyncBanner />
+        <TestNotesBanner />
 
         <main className="flex-1 px-4 py-6 pb-28 sm:px-6 md:pb-10">
           {view.name === "browse" && !searching ? (
@@ -224,7 +229,8 @@ function FolderCategories({ data, folderId }: { data: VaultData; folderId: strin
 }
 
 function EmptyMessage({ view, searching }: { view: View; searching: boolean }) {
-  const text = searching
+  const sync = useSyncState();
+  const text = sync.status === "first" ? "Getting your notes." : searching
     ? "Nothing matches. Try fewer or different words."
     : {
         all: "Your first note starts with New note.",

@@ -181,6 +181,44 @@ export const restoreNote = (note: Note): Note => ({ ...note, archived: false, tr
 export const expiredNotes = (data: VaultData, now = Date.now()) =>
   data.notes.filter((note) => note.trashedAt !== null && now - note.trashedAt >= TRASH_DAYS * DAY).map((note) => note.id);
 
+// --- The same thing changed on two devices --------------------------------------------------
+
+/** Fields that only make sense together: half of one text and half of another would be nonsense. */
+const TEXT_FIELDS = ["title", "kind", "body", "items"];
+
+const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Combines two versions of one item. `base` is the version both started from. Changes to
+ * different things are all kept: archived on the phone and edited on the laptop gives an edited,
+ * archived note. If both changed the text, `copy` holds our text as a new note, so nothing is lost.
+ * null = deleted; an edit is stronger than a deletion.
+ */
+export function mergeVersions(
+  base: VaultItem | null,
+  ours: VaultItem | null,
+  theirs: VaultItem | null,
+): { item: VaultItem | null; copy?: Note } {
+  if (!ours || !theirs) return { item: ours ?? theirs };
+
+  const get = (item: VaultItem | null, field: string) => (item as Record<string, unknown> | null)?.[field];
+  const changed = (item: VaultItem, field: string) => !equal(get(item, field), get(base, field));
+  const merged: Record<string, unknown> = { ...theirs };
+  for (const field of Object.keys(ours)) {
+    if (!TEXT_FIELDS.includes(field) && changed(ours, field)) merged[field] = get(ours, field);
+  }
+  if (ours.type !== "note" || theirs.type !== "note") return { item: merged as VaultItem };
+
+  merged.updatedAt = Math.max(ours.updatedAt, theirs.updatedAt);
+  const ourText = TEXT_FIELDS.some((field) => changed(ours, field));
+  const theirText = TEXT_FIELDS.some((field) => changed(theirs, field));
+  if (ourText && !theirText) for (const field of TEXT_FIELDS) merged[field] = get(ours, field);
+  const item = merged as Note;
+  const conflict = ourText && theirText && TEXT_FIELDS.some((field) => !equal(get(ours, field), get(theirs, field)));
+  if (!conflict || isEmptyNote(ours)) return { item };
+  return { item, copy: { ...ours, id: newId(), title: `${ours.title} (other version)`.trim(), pinned: false } };
+}
+
 export function applyChange(data: VaultData, change: Change): VaultData {
   const gone = new Set([...change.remove, ...change.save.map((item) => item.id)]);
   return groupItems([...data.folders, ...data.categories, ...data.notes].filter((item) => !gone.has(item.id)).concat(change.save));

@@ -1,0 +1,78 @@
+import { z } from "zod";
+
+/** What the browser and the server send each other. Used by both, so they always agree. */
+
+const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/);
+/** 32 bytes made from the password or recovery key. The secret itself is never sent. */
+const key = base64url.length(43);
+const email = z.string().trim().toLowerCase().max(254).pipe(z.email("Check the email address."));
+
+/** The longest locked note: about 200,000 letters. */
+export const MAX_SEALED = 400_000;
+/** One request may not get too big for the server. */
+export const MAX_PUSH_COUNT = 200;
+export const MAX_PUSH_BYTES = 1_500_000;
+
+const sealed = z.string().regex(/^v1\.[A-Za-z0-9_-]+$/);
+const lock = z.object({
+  version: z.literal(1),
+  kdf: z.object({ memory: z.int(), iterations: z.int(), parallelism: z.int() }),
+  salt: base64url.max(64),
+  byPassword: sealed.max(200),
+  byRecovery: sealed.max(200),
+});
+
+export const requests = {
+  "send-code": z.object({ email }),
+  "sign-up": z.object({ email, code: z.string().regex(/^\d{6}$/, "The code has 6 digits."), authKey: key, recoveryProof: key, lock }),
+  prelogin: z.object({ email }),
+  "sign-in": z.object({ email, authKey: key }),
+  "sign-out": z.object({}),
+  "recover-start": z.object({ email, recoveryProof: key }),
+  "recover-finish": z.object({ email, recoveryProof: key, authKey: key, lock }),
+  "change-password": z.object({ authKey: key, newAuthKey: key, lock }),
+  "delete-account": z.object({ authKey: key }),
+  "set-pin": z.object({ proof: key, secret: key }),
+  "check-pin": z.object({ proof: key }),
+  "remove-pin": z.object({}),
+  sync: z.object({
+    since: z.int().min(0),
+    changes: z
+      .array(z.object({ id: z.uuid(), sealed: sealed.max(MAX_SEALED).nullable(), base: z.int().min(0) }))
+      .max(MAX_PUSH_COUNT)
+      .refine((changes) => new Set(changes.map((change) => change.id)).size === changes.length),
+  }),
+};
+
+export type Action = keyof typeof requests;
+export type RequestOf<A extends Action> = z.infer<(typeof requests)[A]>;
+export type Lock = z.infer<typeof lock>;
+
+export type SignedIn = { userId: string; email: string; lock: Lock };
+export type SyncReply = {
+  /** Changes that were saved, with their new revision. The others were made to an older version. */
+  accepted: { id: string; revision: number }[];
+  /** What changed since `since`, oldest first */
+  records: { id: string; sealed: string | null; revision: number }[];
+  /** Send this as `since` next time */
+  cursor: number;
+  /** There is more to fetch */
+  more: boolean;
+};
+
+export type Replies = {
+  "send-code": null;
+  "sign-up": SignedIn;
+  prelogin: { salt: string; kdf: Lock["kdf"] };
+  "sign-in": SignedIn;
+  "sign-out": null;
+  "recover-start": { lock: Lock };
+  "recover-finish": SignedIn;
+  "change-password": null;
+  "delete-account": null;
+  "set-pin": null;
+  /** Wrong PIN: `secret` is null. No tries left: the PIN is gone and the password is needed. */
+  "check-pin": { secret: string | null; triesLeft: number };
+  "remove-pin": null;
+  sync: SyncReply;
+};

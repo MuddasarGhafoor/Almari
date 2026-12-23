@@ -31,6 +31,7 @@ import {
   editNote,
   firstLink,
   isEmptyNote,
+  mergeVersions,
   newId,
   NOTE_COLORS,
   sortedFolders,
@@ -40,13 +41,17 @@ import {
 
 const SAVE_DELAY = 400;
 const INBOX = "inbox";
+/** Stays under the limit for one locked note (MAX_SEALED), also in Urdu and other scripts. */
+const MAX_BODY_LENGTH = 90_000;
 
 /** Opens one note. Changes save by themselves; a note left empty is removed. Use `key={note.id}`. */
 export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteForever: () => void }) {
-  const { data, commit } = useVault();
+  const { data, commit, watch } = useVault();
   const [draft, setDraft] = useState(note);
   /** The version still to be saved, if any */
   const unsaved = useRef<Note | null>(null);
+  /** The version we started from: last saved here, or last heard from another device */
+  const known = useRef(note);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const save = useRef(commit);
   const [focusItem, setFocusItem] = useState<string | null>(null);
@@ -57,9 +62,27 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
 
   const flush = () => {
     clearTimeout(timer.current);
-    if (unsaved.current) save.current({ save: [unsaved.current] });
+    if (unsaved.current) {
+      known.current = unsaved.current;
+      save.current({ save: [unsaved.current] });
+    }
     unsaved.current = null;
   };
+
+  // Another device or tab changed this note while it's open here.
+  useEffect(
+    () =>
+      watch(note.id, (theirs) => {
+        if (theirs.type !== "note") return;
+        const ours = unsaved.current;
+        const { item, copy } = ours ? mergeVersions(known.current, ours, theirs) : { item: theirs };
+        known.current = theirs;
+        if (ours) unsaved.current = item as Note;
+        if (copy) save.current({ save: [copy] });
+        setDraft(item as Note);
+      }),
+    [note.id, watch],
+  );
 
   // Saves what's left when the note closes, also with Back or when the tab is put away.
   useEffect(() => {
@@ -189,6 +212,7 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
               value={draft.body}
               onChange={(event) => edit({ body: event.target.value })}
               readOnly={inTrash}
+              maxLength={MAX_BODY_LENGTH}
               autoFocus={!inTrash && isEmptyNote(note)}
               placeholder="Write a note or paste a link"
               aria-label="Note"

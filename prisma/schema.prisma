@@ -1,0 +1,143 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Every table has row level security switched on in its migration (without rules), so Supabase's
+// public data API can never read it. The app connects as the owner, which isn't affected.
+// New tables need: alter table "..." enable row level security;
+
+// --- Accounts (User, Session, Account and Verification are Better Auth's) ----------------------
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  vault         Vault?
+
+  @@map("user")
+}
+
+/// One signed-in device
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pin       Pin?
+
+  @@index([userId])
+  @@map("session")
+}
+
+/// `password` is a hash of the sign-in key, which the browser makes from the password. The
+/// password itself never reaches the server.
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+/// Codes sent by email
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+/// Tries on the forms (see lib/server/limits.ts)
+model RateLimit {
+  /// What is limited, with emails and IP addresses hashed
+  key     String   @id
+  count   Int
+  /// When the count starts over
+  resetAt DateTime @db.Timestamptz(3)
+
+  @@index([resetAt])
+  @@map("rate_limit")
+}
+
+// --- Locked notes -----------------------------------------------------------------------------
+
+model Vault {
+  userId       String   @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The vault key, locked with the password and with the recovery key (VaultLock in lib/vault/crypto.ts)
+  lock         Json
+  /// Hash of the proof that someone has the recovery key
+  recoveryHash String
+  /// Goes up by one for every saved change
+  revision     Int      @default(0)
+  /// Size of all records together, for the space limit
+  bytes        Int      @default(0)
+  createdAt    DateTime @default(now())
+  records      Record[]
+
+  @@map("vault")
+}
+
+/// A folder, category or note. The server can't tell which.
+model Record {
+  userId   String
+  vault    Vault   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  /// Made by the browser
+  id       String
+  /// null = deleted. The row stays, so other devices hear about it.
+  sealed   String?
+  size     Int
+  /// The vault's revision when this was saved
+  revision Int
+
+  @@id([userId, id])
+  @@index([userId, revision])
+  @@map("record")
+}
+
+/// The PIN of one signed-in device (see lib/server/pin.ts)
+model Pin {
+  sessionId String   @id
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// Hash of the proof that someone typed the right PIN on that device
+  hash      String
+  /// The server's half of the key that unlocks the vault on that device
+  secret    String
+  failed    Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@map("pin")
+}
