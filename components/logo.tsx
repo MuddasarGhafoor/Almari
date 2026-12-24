@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { appName } from "@/lib/site";
 
-/** A small cupboard: two doors with handles. app/icon.svg is the same drawing. */
+/** A bulb with a keyhole: ideas only you can open. app/icon.svg is the same drawing. */
 function LogoMark() {
   return (
     <svg viewBox="0 0 32 32" className="size-8 shrink-0" aria-hidden>
       <rect width="32" height="32" rx="8" className="fill-primary" />
-      <g fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="stroke-primary-foreground">
-        <rect x="8" y="6" width="16" height="18" rx="2" />
-        <path d="M16 6v18M11 24v2.5M21 24v2.5M13.4 14v2.5M18.6 14v2.5" />
-      </g>
+      <path
+        d="M16 4.5a8.5 8.5 0 0 0-4.5 15.7v.8a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-.8A8.5 8.5 0 0 0 16 4.5z"
+        className="fill-primary-foreground"
+      />
+      <path d="M13.5 25.8h5" strokeWidth="2.2" strokeLinecap="round" className="stroke-primary-foreground" />
+      <circle cx="16" cy="11.5" r="2.5" className="fill-primary" />
+      <path d="M16 11.5V16" strokeWidth="2.2" strokeLinecap="round" className="stroke-primary" />
     </svg>
   );
 }
