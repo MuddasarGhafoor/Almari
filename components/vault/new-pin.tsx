@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BackButton } from "@/components/entry-screen";
 import { DigitsInput, FormMessage, useWork } from "@/components/vault/form";
 import { PIN_LENGTH } from "@/lib/vault/crypto";
 
@@ -20,7 +21,8 @@ export function NewPin({ onSave }: { onSave: (pin: string) => Promise<void> }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-sm font-medium">{first === null ? `Choose ${PIN_LENGTH} digits` : "Type the same PIN again"}</p>
+      {first !== null && <BackButton onClick={() => setFirst(null)} />}
+      <p className="text-sm font-medium in-data-entry:text-center">{first === null ? `Choose ${PIN_LENGTH} digits` : "Type the same PIN again"}</p>
       <DigitsInput
         // A fresh field for the second time, so it has the focus again.
         key={first === null ? "first" : "second"}

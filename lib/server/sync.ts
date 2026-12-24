@@ -3,10 +3,8 @@ import type { Prisma } from "@/lib/generated/prisma/client";
 import { requireSession } from "@/lib/server/auth";
 import { PublicError } from "@/lib/server/errors";
 import { prisma } from "@/lib/server/prisma";
-import type { RequestOf, SyncReply } from "@/lib/vault/protocol";
+import { MAX_VAULT_BYTES, type RequestOf, type SyncReply } from "@/lib/vault/protocol";
 
-/** Space for one account: about 20,000 normal notes. */
-const MAX_BYTES = 20_000_000;
 const MAX_RECORDS = 30_000;
 /** One answer may not get too big for the server to send. */
 const PAGE_BYTES = 3_000_000;
@@ -51,7 +49,7 @@ export async function sync({ since, changes }: RequestOf<"sync">): Promise<SyncR
       }));
       const growth = rows.reduce((sum, row) => sum + row.size - (existing.get(row.id)?.size ?? 0), 0);
       // Deleting must always work, also when it's full.
-      if (growth > 0 && vault.bytes + growth > MAX_BYTES) throw full();
+      if (growth > 0 && vault.bytes + growth > MAX_VAULT_BYTES) throw full();
       const added = rows.filter((row) => !existing.has(row.id)).length;
       if (added > 0 && (await tx.record.count({ where: { userId: user.id } })) + added > MAX_RECORDS) throw full();
 

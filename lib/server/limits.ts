@@ -35,6 +35,8 @@ export const limits = {
   ],
   prelogin: (ip: string): Limit[] => [{ key: `prelogin:${hash(ip)}`, max: 120, seconds: 15 * MINUTE }],
   recover: (ip: string): Limit[] => [{ key: `recover:${hash(ip)}`, max: 20, seconds: 15 * MINUTE }],
+  /** Each one makes the server open another website. */
+  linkInfo: (userId: string): Limit[] => [{ key: `link:${hash(userId)}`, max: 60, seconds: 10 * MINUTE }],
   /** Changing the password or deleting the account: both ask for the current password. */
   confirm: (userId: string): Limit[] => [{ key: `confirm:${hash(userId)}`, max: 5, seconds: 15 * MINUTE }],
 };

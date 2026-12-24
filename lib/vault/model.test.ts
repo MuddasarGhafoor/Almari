@@ -6,12 +6,12 @@ import {
   deleteCategory,
   deleteFolder,
   expiredNotes,
-  firstLink,
   groupItems,
   isEmptyNote,
   mergeVersions,
   moveNote,
   newNote,
+  noteLink,
   notesIn,
   noteText,
   pageOf,
@@ -101,12 +101,12 @@ test("text and checklist turn into each other without losing lines", () => {
   assert.equal(switchKind(list).body, "Milk\nBread");
 });
 
-test("links: only web addresses, without the full stop after them", () => {
-  assert.deepEqual(firstLink(data.notes.find((item) => item.id === "css")!), {
-    url: "https://www.instagram.com/reel/abc",
-    site: "instagram.com",
-  });
-  assert.equal(firstLink(note("x", null, { body: "javascript:alert(1) file:///c:/x" })), null);
+test("a link's title only counts for the address it was read from", () => {
+  const css = data.notes.find((item) => item.id === "css")!;
+  const preview = { url: "https://www.instagram.com/reel/abc", title: "Centering", image: null };
+  assert.equal(noteLink({ ...css, preview })?.preview?.title, "Centering");
+  assert.equal(noteLink({ ...css, preview: { ...preview, url: "https://example.com/" } })?.preview, null);
+  assert.deepEqual(ids(searchNotes(applyChange(data, { save: [{ ...css, preview }], remove: [] }), "centering")), ["css"]);
 });
 
 test("empty notes are recognised", () => {

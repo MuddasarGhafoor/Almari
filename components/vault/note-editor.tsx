@@ -10,7 +10,6 @@ import {
   ChevronDown,
   CircleDashed,
   Copy,
-  ExternalLink,
   Layers,
   ListChecks,
   Palette,
@@ -26,6 +25,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ColorPicker, PaintedIcon } from "@/components/vault/colors";
+import { LinkBox } from "@/components/vault/link-box";
 import { noteActions } from "@/components/vault/note-actions";
 import { PlaceMenu } from "@/components/vault/place-menu";
 import { FormatBar, useNoteTextEditor } from "@/components/vault/rich-text";
@@ -35,10 +35,10 @@ import { cn } from "@/lib/utils";
 import {
   categoryOf,
   editNote,
-  firstLink,
   isEmptyNote,
   mergeVersions,
   newId,
+  noteLink,
   switchKind,
   type Note,
 } from "@/lib/vault/model";
@@ -126,7 +126,7 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
 
   const actions = noteActions([draft], commit);
   const inTrash = draft.trashedAt !== null;
-  const link = firstLink(draft);
+  const link = noteLink(draft);
   const category = categoryOf(data, draft);
   const folder = category && data.folders.find((item) => item.id === category.folderId);
   const editor = useNoteTextEditor({
@@ -270,6 +270,11 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
           )}
         </div>
 
+        {link && (
+          <div className="px-4 pb-3 sm:px-6">
+            <LinkBox wide link={link} onPreview={inTrash ? undefined : (preview) => change({ ...draft, preview })} />
+          </div>
+        )}
         {formatting && editor && draft.kind === "text" && !inTrash && <FormatBar editor={editor} />}
         <div className="flex flex-wrap items-center gap-1 border-t border-foreground/10 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-2">
           {inTrash ? (
@@ -342,17 +347,6 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
                 <Trash2 />
               </Button>
               <div className="ml-auto flex items-center gap-1">
-                {link && (
-                  <Button
-                    variant="ghost"
-                    size="lg"
-                    nativeButton={false}
-                    render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
-                    className="max-w-44"
-                  >
-                    <ExternalLink /> <span className="truncate">{link.site}</span>
-                  </Button>
-                )}
                 <Button variant="ghost" size="lg" onClick={actions.copy} disabled={isEmptyNote(draft)}>
                   <Copy /> Copy
                 </Button>

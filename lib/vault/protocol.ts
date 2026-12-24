@@ -12,6 +12,8 @@ export const MAX_SEALED = 400_000;
 /** One request may not get too big for the server. */
 export const MAX_PUSH_COUNT = 200;
 export const MAX_PUSH_BYTES = 1_500_000;
+/** Space for one account: about 20,000 normal notes. */
+export const MAX_VAULT_BYTES = 20_000_000;
 
 const sealed = z.string().regex(/^v1\.[A-Za-z0-9_-]+$/);
 const lock = z.object({
@@ -35,6 +37,8 @@ export const requests = {
   "set-pin": z.object({ proof: key, secret: key }),
   "check-pin": z.object({ proof: key }),
   "remove-pin": z.object({}),
+  /** The only request with something readable from a note in it: a link, sent when someone asks for its title. */
+  "link-info": z.object({ url: z.url({ protocol: /^https?$/ }).max(4000) }),
   sync: z.object({
     since: z.int().min(0),
     changes: z
@@ -74,5 +78,7 @@ export type Replies = {
   /** Wrong PIN: `secret` is null. No tries left: the PIN is gone and the password is needed. */
   "check-pin": { secret: string | null; triesLeft: number };
   "remove-pin": null;
+  /** `image` is a small picture as a data address */
+  "link-info": { title: string; image: string | null };
   sync: SyncReply;
 };

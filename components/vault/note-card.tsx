@@ -10,7 +10,6 @@ import {
   ChevronDown,
   Copy,
   Ellipsis,
-  ExternalLink,
   Layers,
   Pin,
   PinOff,
@@ -28,13 +27,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PaintedIcon } from "@/components/vault/colors";
+import { LinkBox } from "@/components/vault/link-box";
 import { noteActions } from "@/components/vault/note-actions";
 import { PlaceMenu } from "@/components/vault/place-menu";
 import { RichText } from "@/components/vault/rich-text";
 import { openNote } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
-import { categoryOf, firstLink, trashDaysLeft, type Note } from "@/lib/vault/model";
+import { isOnlyLink } from "@/lib/vault/links";
+import { categoryOf, noteLink, noteText, trashDaysLeft, type Note } from "@/lib/vault/model";
 
 const SHOWN_ITEMS = 10;
 
@@ -53,13 +54,14 @@ type Props = {
 export const NoteCard = memo(function NoteCard({ note, selected, selecting, onToggle, onDeleteForever, onMoveToEnd }: Props) {
   const { data, commit } = useVault();
   const actions = noteActions([note], commit);
-  const link = firstLink(note);
+  const link = noteLink(note);
   const inTrash = note.trashedAt !== null;
   const items = note.items.filter((item) => item.text.trim());
   const category = categoryOf(data, note);
   const folder = category && data.folders.find((item) => item.id === category.folderId);
   const name = note.title || "note without a title";
-  const hasText = note.kind === "list" ? items.length > 0 : Boolean(note.rich ?? note.body);
+  // Only a link: its box says enough.
+  const hasText = note.kind === "list" ? items.length > 0 : Boolean(note.rich ?? note.body) && !isOnlyLink(noteText(note));
 
   return (
     <article
@@ -105,12 +107,22 @@ export const NoteCard = memo(function NoteCard({ note, selected, selecting, onTo
             ))}
             {items.length > SHOWN_ITEMS && <li className="text-muted-foreground">{items.length - SHOWN_ITEMS} more</li>}
           </ul>
-        ) : note.rich ? (
+        ) : !hasText ? null : note.rich ? (
           <div className="rich-text line-clamp-12 text-sm">
             <RichText node={note.rich} />
           </div>
         ) : (
-          note.body && <p className="line-clamp-12 text-sm whitespace-pre-wrap wrap-anywhere">{note.body}</p>
+          <p className="line-clamp-12 text-sm whitespace-pre-wrap wrap-anywhere">{note.body}</p>
+        )}
+        {link && (
+          // The free space below belongs to the note: a click there opens the note, not the link.
+          <div data-no-drag className={cn("mb-7", selecting && "pointer-events-none")}>
+            <LinkBox
+              link={link}
+              onPreview={inTrash ? undefined : (preview) => commit({ save: [{ ...note, preview }] })}
+              className={cn((hasText || note.title) && "mt-2.5")}
+            />
+          </div>
         )}
       </div>
 
@@ -146,18 +158,6 @@ export const NoteCard = memo(function NoteCard({ note, selected, selecting, onTo
                 <ChevronDown className="size-3! max-sm:hidden" />
               </PlaceMenu>
             </div>
-            {link && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                nativeButton={false}
-                render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
-                aria-label={`Open ${link.site}`}
-                title={`Open ${link.site}`}
-              >
-                <ExternalLink />
-              </Button>
-            )}
             <Button variant="ghost" size="icon-sm" aria-label="Copy text" title="Copy text" onClick={actions.copy}>
               <Copy />
             </Button>

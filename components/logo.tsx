@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { appName } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 /** A note with a keyhole: only you can open it. app/icon.svg is the same drawing. */
@@ -11,14 +9,5 @@ export function LogoMark({ className }: { className?: string }) {
       <circle cx="16" cy="15.3" r="4.1" fill="#fff" />
       <path d="M16 15.3v7.3" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" />
     </svg>
-  );
-}
-
-export function Logo() {
-  return (
-    <Link href="/" className="inline-flex items-center gap-2.5 rounded-md text-base font-semibold tracking-tight">
-      <LogoMark />
-      {appName}
-    </Link>
   );
 }

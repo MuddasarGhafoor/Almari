@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CircleUser, KeyRound, LogOut, Grid3x3, Trash2 } from "lucide-react";
+import { CircleUser, Import, KeyRound, LogOut, Grid3x3, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DeleteAccountDialog, PasswordDialog, PinDialog, SignOutDialog } from "@/components/vault/account-dialogs";
+import { KeepDialog } from "@/components/vault/keep-dialog";
 import { SyncText } from "@/components/vault/sync-status";
 import { useVaultActions, useVaultState } from "@/components/vault/vault-provider";
 import { ApiError, OfflineError } from "@/lib/vault/api";
@@ -19,6 +20,7 @@ import { ApiError, OfflineError } from "@/lib/vault/api";
 const dialogs = {
   pin: PinDialog,
   password: PasswordDialog,
+  keep: KeepDialog,
   "sign-out": SignOutDialog,
   delete: DeleteAccountDialog,
 };
@@ -56,6 +58,10 @@ export function useAccountMenu() {
       )}
       <DropdownMenuItem onClick={() => setOpen("password")}>
         <KeyRound /> Change password
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => setOpen("keep")}>
+        <Import /> Import from Google Keep
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => setOpen("sign-out")}>

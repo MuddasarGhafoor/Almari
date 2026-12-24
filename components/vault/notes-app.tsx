@@ -20,6 +20,7 @@ import { TestNotesBanner } from "@/components/vault/test-notes";
 import { closeNote, openNote, usePlace, viewKey } from "@/components/vault/use-place";
 import { useSyncState, useVault, useVaultActions } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
+import { isOnlyLink, SHARE_MARK, sharedNote } from "@/lib/vault/links";
 import {
   moveNote,
   newNote,
@@ -78,11 +79,49 @@ export function NotesApp() {
     [sections, commit],
   );
 
+  const categoryId = view.name === "category" ? view.id : null;
   const addNote = () => {
-    const note = newNote(view.name === "category" ? view.id : null);
+    const note = newNote(categoryId);
     setFresh(note);
     openNote(note.id);
   };
+  /** Saves right away, then opens it, to pick a category or write something with it. */
+  const addShared = (shared: Parameters<typeof sharedNote>[0]) => {
+    const content = sharedNote(shared);
+    if (!content) return;
+    const note = { ...newNote(categoryId), ...content };
+    commit({ save: [note] });
+    openNote(note.id);
+  };
+  const incoming = useRef(addShared);
+  useEffect(() => {
+    incoming.current = addShared;
+  });
+
+  // Shared from another app on the phone. It waits in the address until the notes are open.
+  useEffect(() => {
+    const { hash, pathname } = window.location;
+    if (!hash.startsWith(SHARE_MARK)) return;
+    const shared = new URLSearchParams(hash.slice(SHARE_MARK.length));
+    window.history.replaceState(null, "", pathname);
+    incoming.current({ title: shared.get("title"), text: shared.get("text"), url: shared.get("url") });
+  }, []);
+
+  // A link pasted anywhere on the page becomes a note.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.("input, textarea, [contenteditable=true]")) return;
+      if (document.querySelector(':is([role="dialog"], [role="alertdialog"])[data-open]')) return;
+      const text = event.clipboardData?.getData("text/plain").trim() ?? "";
+      if (!isOnlyLink(text)) return;
+      event.preventDefault();
+      incoming.current({ text });
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
+
   const add =
     folder || (!searching && view.name === "categories")
       ? { label: "New category", run: () => places.addCategory(folder) }

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { ApiError, OfflineError } from "@/lib/vault/api";
 import { MIN_PASSWORD_LENGTH, WrongSecretError } from "@/lib/vault/crypto";
 
@@ -59,8 +60,8 @@ export function readNewPassword(form: FormData): string {
   return password;
 }
 
-/** With `fixed`, for the account that is on this device. */
-export function EmailField({ fixed }: { fixed?: string }) {
+/** With `fixed`, for the account that is on this device. `initial` was typed before. */
+export function EmailField({ fixed, initial }: { fixed?: string; initial?: string }) {
   return (
     <div className="space-y-2">
       <Label htmlFor="email">Email</Label>
@@ -68,12 +69,12 @@ export function EmailField({ fixed }: { fixed?: string }) {
         id="email"
         name="email"
         type="email"
-        className="h-10"
+        className="h-10 in-data-entry:h-11"
         autoComplete="username"
         autoCapitalize="none"
         spellCheck={false}
         maxLength={254}
-        defaultValue={fixed}
+        defaultValue={fixed ?? initial}
         readOnly={fixed !== undefined}
         required
         autoFocus={fixed === undefined}
@@ -111,7 +112,7 @@ export function NewPasswordFields({ label = "New password" }: { label?: string }
 
 export function SubmitButton({ busy, children }: { busy: boolean; children: React.ReactNode }) {
   return (
-    <Button type="submit" size="lg" className="h-10 w-full" disabled={busy}>
+    <Button type="submit" size="lg" className="h-10 w-full in-data-entry:h-11" disabled={busy}>
       {busy && <LoaderCircle className="animate-spin" />}
       {children}
     </Button>
@@ -119,7 +120,7 @@ export function SubmitButton({ busy, children }: { busy: boolean; children: Reac
 }
 
 export const FormMessage = ({ error }: { error: string | null }) => (
-  <p role="alert" className="text-sm text-destructive empty:hidden">
+  <p role="alert" className="text-sm text-destructive empty:hidden in-data-entry:text-center">
     {error}
   </p>
 );
@@ -154,7 +155,7 @@ export function DigitsInput({
       onChange={(next) => !disabled && onChange(next)}
       onComplete={(next: string) => !disabled && onDone(next)}
       aria-disabled={disabled}
-      containerClassName={disabled ? "opacity-50" : undefined}
+      containerClassName={cn("in-data-entry:justify-center", disabled && "opacity-50")}
       aria-label={label}
     >
       <InputOTPGroup className="gap-2">

@@ -11,7 +11,7 @@ export function PasswordInput(props: Omit<React.ComponentProps<typeof Input>, "t
 
   return (
     <div className="relative">
-      <Input {...props} type={visible ? "text" : "password"} className="h-10 pr-10" />
+      <Input {...props} type={visible ? "text" : "password"} className="h-10 pr-10 in-data-entry:h-11" />
       <Button
         type="button"
         variant="ghost"

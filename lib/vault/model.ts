@@ -3,6 +3,7 @@
  * A category can stand on its own, and so can a note.
  */
 
+import { findLink, type Link, type LinkPreview } from "./links.ts";
 import { richToLines, richToText, type RichNode } from "./rich.ts";
 
 export const NOTE_COLORS = ["none", "red", "orange", "yellow", "green", "teal", "blue", "purple", "gray"] as const;
@@ -33,6 +34,8 @@ export type Note = {
   body: string;
   rich?: RichNode | null;
   items: ChecklistItem[];
+  /** Title and picture of the first link */
+  preview?: LinkPreview | null;
   color: NoteColor;
   pinned: boolean;
   archived: boolean;
@@ -40,6 +43,8 @@ export type Note = {
   trashedAt: number | null;
   /** Place in the list: higher is further up. Set by dragging; until then it's when the note was made. */
   order?: number;
+  /** Where an imported note came from, so it is not brought in twice */
+  source?: string;
   createdAt: number;
   updatedAt: number;
 };
@@ -49,7 +54,7 @@ export type VaultData = { folders: Folder[]; categories: Category[]; notes: Note
 /** One change to the vault: what to save and what to remove for good. */
 export type Change = { save: VaultItem[]; remove: string[] };
 
-/** What the screen shows. `browse` is the phone's list of folders and categories. */
+/** What the screen shows */
 export type View =
   | { name: "all" | "archive" | "trash" | "folders" | "categories" }
   | { name: "category" | "folder"; id: string };
@@ -100,17 +105,10 @@ export function switchKind(note: Note): Note {
   return { ...note, kind: "list", body: "", rich: null, items };
 }
 
-/** The first web link in the note, for "Open link". Only http(s), so nothing else can be opened. */
-export function firstLink(note: Note): { url: string; site: string } | null {
-  for (const match of `${note.title}\n${noteText(note)}`.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
-    try {
-      const url = new URL(match[0].replace(/[.,;:!?)\]]+$/, ""));
-      return { url: url.href, site: url.hostname.replace(/^www\./, "") };
-    } catch {
-      // Not a real address; try the next one.
-    }
-  }
-  return null;
+/** The first link in the note, with its title and picture if someone asked for them. */
+export function noteLink(note: Note): (Link & { preview: LinkPreview | null }) | null {
+  const link = findLink(`${note.title}\n${noteText(note)}`);
+  return link && { ...link, preview: note.preview?.url === link.url ? note.preview : null };
 }
 
 // --- Reading --------------------------------------------------------------------------------
@@ -135,7 +133,6 @@ export function categoryOf(data: VaultData, note: Note): Category | null {
   return data.categories.find((category) => category.id === note.categoryId) ?? null;
 }
 
-/** Notes for a view: pinned first, then in their own order. */
 /** Which page of the menu you are on: a folder or category belongs to the page that lists it. */
 export function pageOf(data: VaultData, view: View): "all" | "archive" | "trash" | "folders" | "categories" {
   if (view.name === "folder") return "folders";
@@ -143,6 +140,7 @@ export function pageOf(data: VaultData, view: View): "all" | "archive" | "trash"
   return data.categories.find((category) => category.id === view.id)?.folderId ? "folders" : "categories";
 }
 
+/** Notes for a view: pinned first, then in their own order. */
 export function notesIn(data: VaultData, view: View): Note[] {
   const categories = new Map(data.categories.map((category) => [category.id, category]));
   const hiddenFolders = new Set(data.folders.filter((folder) => folder.hidden).map((folder) => folder.id));
@@ -174,7 +172,7 @@ export function searchNotes(data: VaultData, query: string): Note[] {
       if (note.trashedAt !== null) return false;
       const category = categoryOf(data, note);
       const folder = category?.folderId ? folders.get(category.folderId) : "";
-      const text = [note.title, noteText(note), category?.name, folder].join("\n").toLocaleLowerCase();
+      const text = [note.title, noteText(note), noteLink(note)?.preview?.title, category?.name, folder].join("\n").toLocaleLowerCase();
       return words.every((word) => text.includes(word));
     })
     .sort(byPinnedThenOrder);
