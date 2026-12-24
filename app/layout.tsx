@@ -5,14 +5,15 @@ import { NewPageAtTop } from "@/components/new-page-at-top";
 import { ThemeWatcher } from "@/components/theme-watcher";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { appDescription, appName } from "@/lib/site";
+import { appDescription, appFullName, appName } from "@/lib/site";
 import { themeScript } from "@/lib/theme";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: appName, template: `%s · ${appName}` },
+  applicationName: appName,
+  title: { default: appFullName, template: `%s · ${appName}` },
   description: appDescription,
 };
 
