@@ -4,7 +4,7 @@
  */
 
 import { findLink } from "./links.ts";
-import { cleanName, isEmptyNote, newId, newNote, noteLink, noteText, type Category, type Change, type Note, type NoteColor, type VaultData } from "./model.ts";
+import { cleanName, isEmptyNote, newId, newNote, noteText, setLinkTitle, type Category, type Change, type Note, type NoteColor, type VaultData } from "./model.ts";
 import { MAX_SEALED } from "./protocol.ts";
 import { zipEntries } from "./zip.ts";
 
@@ -86,9 +86,7 @@ export function readKeepNote(file: string, raw: unknown): (KeepNote & { trashed:
   } else if (missing.length > 0) {
     note.body = [note.body, ...missing].filter(Boolean).join("\n");
   }
-  const first = noteLink(note);
-  const title = first && links.find(({ url }) => url === first.url)?.title;
-  if (first && title) note = { ...note, preview: { url: first.url, title: title.slice(0, 200), image: null } };
+  for (const { url, title } of links) if (title) note = setLinkTitle(note, url, title.slice(0, 200));
 
   const labels = [...new Set(listOf(raw.labels).map((label) => cleanName(textOf(label.name))).filter(Boolean))];
   return { note, labels, trashed: raw.isTrashed === true, pictures: listOf(raw.attachments).length > 0 };

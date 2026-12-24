@@ -78,7 +78,7 @@ test("links under a Keep note come along with their title", () => {
   const annotations = [{ source: "WEBLINK", title: "A page", url: "https://example.com/a" }];
   const inText = readKeepNote("a.json", raw({ textContent: "See https://example.com/a", annotations }))!.note;
   assert.equal(inText.body, "See https://example.com/a");
-  assert.deepEqual(inText.preview, { url: "https://example.com/a", title: "A page", image: null });
+  assert.deepEqual(inText.titles, { "https://example.com/a": "A page" });
   assert.equal(readKeepNote("a.json", raw({ title: "Only title", annotations }))!.note.body, "https://example.com/a");
 });
 

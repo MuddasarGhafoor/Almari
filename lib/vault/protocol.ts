@@ -78,7 +78,6 @@ export type Replies = {
   /** Wrong PIN: `secret` is null. No tries left: the PIN is gone and the password is needed. */
   "check-pin": { secret: string | null; triesLeft: number };
   "remove-pin": null;
-  /** `image` is a small picture as a data address */
-  "link-info": { title: string; image: string | null };
+  "link-info": { title: string };
   sync: SyncReply;
 };

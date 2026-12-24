@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pageInfo } from "./page-info.ts";
+import { pageTitle } from "./page-info.ts";
 import { isPublicAddress } from "./public-address.ts";
 
 test("only addresses on the public internet can be opened", () => {
@@ -10,9 +10,9 @@ test("only addresses on the public internet can be opened", () => {
   for (const address of [...closed, ...closed6, "localhost", ""]) assert.ok(!isPublicAddress(address), address);
 });
 
-test("reads the title and picture of a page", () => {
-  const html = `<title>Plain</title><meta content='Tom &amp; Jerry&#39;s  day' property="og:title"><META name=twitter:image content="/pic.png">`;
-  assert.deepEqual(pageInfo(html, "https://example.com/a/b"), { title: "Tom & Jerry's day", image: "https://example.com/pic.png" });
-  assert.deepEqual(pageInfo("<title>\n Only\n this </title>", "https://example.com"), { title: "Only this", image: null });
-  assert.deepEqual(pageInfo("nothing", "https://example.com"), { title: "", image: null });
+test("reads the title of a page", () => {
+  const html = `<title>Plain</title><meta content='Tom &amp; Jerry&#39;s  day' property="og:title">`;
+  assert.equal(pageTitle(html), "Tom & Jerry's day");
+  assert.equal(pageTitle("<title>\n Only\n this </title>"), "Only this");
+  assert.equal(pageTitle("nothing"), "");
 });

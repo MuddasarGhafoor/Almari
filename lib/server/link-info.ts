@@ -5,25 +5,21 @@ import { request as httpsRequest } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import type { Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import sharp from "sharp";
 import { requireSession } from "@/lib/server/auth";
 import { PublicError } from "@/lib/server/errors";
 import { enforceLimits, limits } from "@/lib/server/limits";
-import { pageInfo } from "@/lib/server/page-info";
+import { pageTitle } from "@/lib/server/page-info";
 import { isPublicAddress } from "@/lib/server/public-address";
 import type { Replies, RequestOf } from "@/lib/vault/protocol";
 
 /**
- * The title and picture of a web page, for a link in a note. A browser can't read other websites,
+ * The title of a web page, for a link in a note. A browser can't read other websites,
  * so the server does, and only when someone asks for it. The address is not saved or logged.
  */
 
 const PAGE_BYTES = 1_500_000;
-const IMAGE_BYTES = 6_000_000;
 const MAX_REDIRECTS = 5;
 const TIME = 8000;
-/** Kept in the locked note, so it has to be small. */
-const IMAGE = { width: 400, height: 225 };
 
 /** Sites that give the title in their own way */
 const OEMBED: { site: RegExp; address: string }[] = [
@@ -34,25 +30,22 @@ const OEMBED: { site: RegExp; address: string }[] = [
 export async function linkInfo({ url }: RequestOf<"link-info">): Promise<Replies["link-info"]> {
   const { user } = await requireSession();
   await enforceLimits(limits.linkInfo(user.id));
-  const info = await readInfo(url).catch(() => null);
-  if (!info?.title) throw new PublicError(422, "This page doesn't share its title.");
-  const image = info.image ? await smallImage(info.image).catch(() => null) : null;
-  return { title: info.title, image };
+  const title = await readTitle(url).catch(() => null);
+  if (!title) throw new PublicError(422, "This page doesn't share its title.");
+  return { title };
 }
 
-async function readInfo(url: string) {
+async function readTitle(url: string) {
   const known = OEMBED.find(({ site }) => site.test(new URL(url).hostname));
   if (known) {
     const answer = await get(known.address + encodeURIComponent(url), PAGE_BYTES).catch(() => null);
     const data = answer && JSON.parse(answer.body.toString("utf8"));
-    if (typeof data?.title === "string" && data.title) {
-      return { title: data.title.slice(0, 200) as string, image: typeof data.thumbnail_url === "string" ? (data.thumbnail_url as string) : null };
-    }
+    if (typeof data?.title === "string" && data.title) return data.title.slice(0, 200) as string;
   }
   const page = await get(url, PAGE_BYTES, "text/html,application/xhtml+xml");
   if (!/html/i.test(page.type)) return null;
   const charset = page.type.match(/charset=["']?([\w-]+)/i)?.[1] ?? page.body.toString("latin1", 0, 2000).match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1];
-  return pageInfo(decoder(charset).decode(page.body), page.url);
+  return pageTitle(decoder(charset).decode(page.body));
 }
 
 function decoder(charset = "utf-8") {
@@ -61,12 +54,6 @@ function decoder(charset = "utf-8") {
   } catch {
     return new TextDecoder();
   }
-}
-
-async function smallImage(url: string) {
-  const { body } = await get(url, IMAGE_BYTES, "image/*");
-  const small = await sharp(body, { limitInputPixels: 40_000_000 }).resize({ ...IMAGE, fit: "cover" }).webp({ quality: 55 }).toBuffer();
-  return `data:image/webp;base64,${small.toString("base64")}`;
 }
 
 /** Checks the address the name really leads to, at the moment of connecting. */

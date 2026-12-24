@@ -34,10 +34,11 @@ import { RichText } from "@/components/vault/rich-text";
 import { openNote } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
-import { isOnlyLink } from "@/lib/vault/links";
-import { categoryOf, noteLink, noteText, trashDaysLeft, type Note } from "@/lib/vault/model";
+import { isOnlyLinks } from "@/lib/vault/links";
+import { categoryOf, noteLinks, noteText, setLinkTitle, trashDaysLeft, type Note } from "@/lib/vault/model";
 
 const SHOWN_ITEMS = 10;
+const SHOWN_LINKS = 3;
 
 type Props = {
   note: Note;
@@ -54,14 +55,14 @@ type Props = {
 export const NoteCard = memo(function NoteCard({ note, selected, selecting, onToggle, onDeleteForever, onMoveToEnd }: Props) {
   const { data, commit } = useVault();
   const actions = noteActions([note], commit);
-  const link = noteLink(note);
+  const links = noteLinks(note);
   const inTrash = note.trashedAt !== null;
   const items = note.items.filter((item) => item.text.trim());
   const category = categoryOf(data, note);
   const folder = category && data.folders.find((item) => item.id === category.folderId);
   const name = note.title || "note without a title";
-  // Only a link: its box says enough.
-  const hasText = note.kind === "list" ? items.length > 0 : Boolean(note.rich ?? note.body) && !isOnlyLink(noteText(note));
+  // Only links: their boxes say enough.
+  const hasText = note.kind === "list" ? items.length > 0 : Boolean(note.rich ?? note.body) && !isOnlyLinks(noteText(note));
 
   return (
     <article
@@ -114,14 +115,19 @@ export const NoteCard = memo(function NoteCard({ note, selected, selecting, onTo
         ) : (
           <p className="line-clamp-12 text-sm whitespace-pre-wrap wrap-anywhere">{note.body}</p>
         )}
-        {link && (
-          // The free space below belongs to the note: a click there opens the note, not the link.
-          <div data-no-drag className={cn("mb-7", selecting && "pointer-events-none")}>
-            <LinkBox
-              link={link}
-              onPreview={inTrash ? undefined : (preview) => commit({ save: [{ ...note, preview }] })}
-              className={cn((hasText || note.title) && "mt-2.5")}
-            />
+        {links.length > 0 && (
+          // The free space below belongs to the note: a click there opens the note, not a link.
+          <div className={cn("mb-7", (hasText || note.title) && "mt-2.5")}>
+            <div data-no-drag className={cn("grid gap-1.5", selecting && "pointer-events-none")}>
+              {links.slice(0, SHOWN_LINKS).map((link) => (
+                <LinkBox
+                  key={link.url}
+                  link={link}
+                  onTitle={inTrash ? undefined : (title) => commit({ save: [setLinkTitle(note, link.url, title)] })}
+                />
+              ))}
+            </div>
+            {links.length > SHOWN_LINKS && <p className="mt-2 text-sm text-muted-foreground">{links.length - SHOWN_LINKS} more</p>}
           </div>
         )}
       </div>

@@ -3,7 +3,7 @@
  * A category can stand on its own, and so can a note.
  */
 
-import { findLink, type Link, type LinkPreview } from "./links.ts";
+import { findLinks, type Link } from "./links.ts";
 import { richToLines, richToText, type RichNode } from "./rich.ts";
 
 export const NOTE_COLORS = ["none", "red", "orange", "yellow", "green", "teal", "blue", "purple", "gray"] as const;
@@ -34,8 +34,10 @@ export type Note = {
   body: string;
   rich?: RichNode | null;
   items: ChecklistItem[];
-  /** Title and picture of the first link */
-  preview?: LinkPreview | null;
+  /** Titles of its links by address, fetched only when asked. No pictures: they take 20 times the space. */
+  titles?: Record<string, string>;
+  /** Older notes: the title of the first link. `setLinkTitle` moves it to `titles`. */
+  preview?: { url: string; title: string } | null;
   color: NoteColor;
   pinned: boolean;
   archived: boolean;
@@ -105,10 +107,22 @@ export function switchKind(note: Note): Note {
   return { ...note, kind: "list", body: "", rich: null, items };
 }
 
-/** The first link in the note, with its title and picture if someone asked for them. */
-export function noteLink(note: Note): (Link & { preview: LinkPreview | null }) | null {
-  const link = findLink(`${note.title}\n${noteText(note)}`);
-  return link && { ...link, preview: note.preview?.url === link.url ? note.preview : null };
+export type NoteLink = Link & { title: string | null };
+
+/** Every link in the note, with its title if someone asked for it. */
+export const noteLinks = (note: Note): NoteLink[] =>
+  findLinks(`${note.title}\n${noteText(note)}`).map(({ url, site, path }) => ({ url, site, path, title: linkTitle(note, url) }));
+
+const linkTitle = (note: Note, url: string): string | null =>
+  note.titles?.[url] ?? (note.preview?.url === url ? note.preview.title : null);
+
+/** Sets or removes (null) the title of one link. Titles of links that are gone from the note go too. */
+export function setLinkTitle(note: Note, url: string, title: string | null): Note {
+  const titles = noteLinks(note).flatMap((link) => {
+    const kept = link.url === url ? title : link.title;
+    return kept ? [[link.url, kept]] : [];
+  });
+  return { ...note, titles: Object.fromEntries(titles), preview: null };
 }
 
 // --- Reading --------------------------------------------------------------------------------
@@ -172,7 +186,7 @@ export function searchNotes(data: VaultData, query: string): Note[] {
       if (note.trashedAt !== null) return false;
       const category = categoryOf(data, note);
       const folder = category?.folderId ? folders.get(category.folderId) : "";
-      const text = [note.title, noteText(note), noteLink(note)?.preview?.title, category?.name, folder].join("\n").toLocaleLowerCase();
+      const text = [note.title, noteText(note), ...noteLinks(note).map((link) => link.title), category?.name, folder].join("\n").toLocaleLowerCase();
       return words.every((word) => text.includes(word));
     })
     .sort(byPinnedThenOrder);

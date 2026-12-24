@@ -20,7 +20,7 @@ import { TestNotesBanner } from "@/components/vault/test-notes";
 import { closeNote, openNote, usePlace, viewKey } from "@/components/vault/use-place";
 import { useSyncState, useVault, useVaultActions } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
-import { isOnlyLink, SHARE_MARK, sharedNote } from "@/lib/vault/links";
+import { isOnlyLinks, SHARE_MARK, sharedNote } from "@/lib/vault/links";
 import {
   moveNote,
   newNote,
@@ -107,14 +107,14 @@ export function NotesApp() {
     incoming.current({ title: shared.get("title"), text: shared.get("text"), url: shared.get("url") });
   }, []);
 
-  // A link pasted anywhere on the page becomes a note.
+  // Links pasted anywhere on the page become a note.
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const target = event.target as Element | null;
       if (target?.closest?.("input, textarea, [contenteditable=true]")) return;
       if (document.querySelector(':is([role="dialog"], [role="alertdialog"])[data-open]')) return;
       const text = event.clipboardData?.getData("text/plain").trim() ?? "";
-      if (!isOnlyLink(text)) return;
+      if (!isOnlyLinks(text)) return;
       event.preventDefault();
       incoming.current({ text });
     };

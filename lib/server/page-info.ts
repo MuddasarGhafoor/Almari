@@ -1,4 +1,4 @@
-/** Reads the title and picture address from a web page's HTML. */
+/** Reads the title from a web page's HTML. */
 
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
@@ -11,7 +11,7 @@ export const decodeHtml = (text: string) =>
 
 const clean = (text: string | undefined) => decodeHtml(text ?? "").replace(/\s+/g, " ").trim();
 
-export function pageInfo(html: string, address: string): { title: string; image: string | null } {
+export function pageTitle(html: string): string {
   const meta = new Map<string, string>();
   for (const [tag] of html.matchAll(/<meta\s[^>]*>/gi)) {
     const attribute = (name: string) => {
@@ -23,9 +23,5 @@ export function pageInfo(html: string, address: string): { title: string; image:
     if (key && value && !meta.has(key)) meta.set(key, value);
   }
   const title = meta.get("og:title") ?? meta.get("twitter:title") ?? clean(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]);
-  const image = meta.get("og:image:secure_url") ?? meta.get("og:image") ?? meta.get("twitter:image");
-  return {
-    title: title.slice(0, 200),
-    image: image && URL.canParse(image, address) ? new URL(image, address).href : null,
-  };
+  return title.slice(0, 200);
 }

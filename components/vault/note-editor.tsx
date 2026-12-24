@@ -38,7 +38,8 @@ import {
   isEmptyNote,
   mergeVersions,
   newId,
-  noteLink,
+  noteLinks,
+  setLinkTitle,
   switchKind,
   type Note,
 } from "@/lib/vault/model";
@@ -126,7 +127,7 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
 
   const actions = noteActions([draft], commit);
   const inTrash = draft.trashedAt !== null;
-  const link = noteLink(draft);
+  const links = noteLinks(draft);
   const category = categoryOf(data, draft);
   const folder = category && data.folders.find((item) => item.id === category.folderId);
   const editor = useNoteTextEditor({
@@ -270,9 +271,17 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
           )}
         </div>
 
-        {link && (
-          <div className="px-4 pb-3 sm:px-6">
-            <LinkBox wide link={link} onPreview={inTrash ? undefined : (preview) => change({ ...draft, preview })} />
+        {links.length > 0 && (
+          // About three rows, then it scrolls: the text keeps most of the room.
+          <div className={cn("mb-3 grid max-h-48 shrink-0 auto-rows-max gap-1.5 overflow-y-auto px-4 sm:px-6", links.length > 1 && "sm:grid-cols-2")}>
+            {links.map((link) => (
+              <LinkBox
+                key={link.url}
+                wide
+                link={link}
+                onTitle={inTrash ? undefined : (title) => change(setLinkTitle(draft, link.url, title))}
+              />
+            ))}
           </div>
         )}
         {formatting && editor && draft.kind === "text" && !inTrash && <FormatBar editor={editor} />}

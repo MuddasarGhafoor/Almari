@@ -11,12 +11,13 @@ import {
   mergeVersions,
   moveNote,
   newNote,
-  noteLink,
+  noteLinks,
   notesIn,
   noteText,
   pageOf,
   restoreNote,
   searchNotes,
+  setLinkTitle,
   switchKind,
   trashDaysLeft,
   trashNote,
@@ -101,12 +102,21 @@ test("text and checklist turn into each other without losing lines", () => {
   assert.equal(switchKind(list).body, "Milk\nBread");
 });
 
-test("a link's title only counts for the address it was read from", () => {
-  const css = data.notes.find((item) => item.id === "css")!;
-  const preview = { url: "https://www.instagram.com/reel/abc", title: "Centering", image: null };
-  assert.equal(noteLink({ ...css, preview })?.preview?.title, "Centering");
-  assert.equal(noteLink({ ...css, preview: { ...preview, url: "https://example.com/" } })?.preview, null);
-  assert.deepEqual(ids(searchNotes(applyChange(data, { save: [{ ...css, preview }], remove: [] }), "centering")), ["css"]);
+test("every link has its own title", () => {
+  const [a, b] = ["https://a.com/", "https://b.com/x"];
+  const titles = (of: Note) => noteLinks(of).map((link) => link.title);
+  let two = note("two", null, { body: "https://a.com and https://b.com/x" });
+  assert.deepEqual(titles(two), [null, null]);
+  two = setLinkTitle(setLinkTitle(two, b, "Second"), a, "First");
+  assert.deepEqual(titles(two), ["First", "Second"]);
+  assert.deepEqual(ids(searchNotes(applyChange(data, { save: [two], remove: [] }), "second")), ["two"]);
+  assert.deepEqual(titles(setLinkTitle(two, a, null)), [null, "Second"]);
+  // A link that is gone takes its title along with the next change.
+  assert.deepEqual(setLinkTitle({ ...two, body: "https://a.com" }, a, "New").titles, { [a]: "New" });
+  // The first version kept one title in another place.
+  const old = note("old", null, { body: "https://a.com https://b.com/x", preview: { url: a, title: "Old" } });
+  assert.deepEqual(titles(old), ["Old", null]);
+  assert.deepEqual(titles(setLinkTitle(old, b, "Second")), ["Old", "Second"]);
 });
 
 test("empty notes are recognised", () => {
