@@ -36,10 +36,14 @@
   --radius-4xl: calc(var(--radius) * 2.6);
   --color-sidebar: var(--sidebar);
   --color-note: var(--note);
+  --color-dot: var(--dot);
+  --color-brand: var(--brand);
 }
 
-/* Neutral on purpose: the notes carry the color. */
+/* Neutral on purpose: the notes and the icons of the pages carry the color. */
 :root {
+  /* The logo (app/icon.svg too) and the plus button, in light and dark */
+  --brand: #7268d6;
   --background: oklch(0.985 0.002 260);
   --foreground: oklch(0.22 0.01 265);
   --card: oklch(1 0 0);
@@ -109,6 +113,19 @@
 .dark [data-note-color="purple"] { --note: oklch(0.315 0.04 300); }
 .dark [data-note-color="gray"] { --note: oklch(0.3 0.006 262); }
 
+/* The same colors, strong enough for the icons of folders and categories. */
+[data-dot-color="red"] { --dot: oklch(0.64 0.19 22); }
+[data-dot-color="orange"] { --dot: oklch(0.7 0.16 55); }
+[data-dot-color="yellow"] { --dot: oklch(0.79 0.15 90); }
+[data-dot-color="green"] { --dot: oklch(0.66 0.16 145); }
+[data-dot-color="teal"] { --dot: oklch(0.68 0.11 190); }
+[data-dot-color="blue"] { --dot: oklch(0.62 0.16 250); }
+[data-dot-color="purple"] { --dot: oklch(0.61 0.18 300); }
+[data-dot-color="gray"] { --dot: oklch(0.62 0.01 262); }
+/* A color someone picked: kept readable on a light and on a dark background. */
+[data-dot-color="own"] { --dot: oklch(from var(--picked) min(l, 0.75) c h); }
+.dark [data-dot-color="own"] { --dot: oklch(from var(--picked) max(l, 0.55) c h); }
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -126,6 +143,60 @@
   }
   ::selection {
     background: color-mix(in oklch, var(--primary) 22%, transparent);
+  }
+
+  /* Text of a note: the same in the editor and on the cards. */
+  .rich-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .rich-text h1,
+  .rich-text [data-heading="1"] {
+    font-size: 1.4em;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .rich-text h2,
+  .rich-text [data-heading="2"] {
+    font-size: 1.15em;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+  .rich-text ul {
+    list-style: disc;
+    padding-left: 1.4em;
+  }
+  .rich-text ol {
+    list-style: decimal;
+    padding-left: 1.6em;
+  }
+  .rich-text p:empty::before {
+    content: "\200b";
+  }
+  .rich-text .is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+
+  /* The selector for any color. !important, because its own styles are added later. */
+  .own-color .react-colorful {
+    width: 100% !important;
+    height: 170px !important;
+    gap: 10px !important;
+  }
+  .own-color :is(.react-colorful__saturation, .react-colorful__hue) {
+    border: 0 !important;
+    border-radius: 8px !important;
+  }
+  .own-color .react-colorful__hue {
+    height: 14px !important;
+  }
+  .own-color .react-colorful__pointer {
+    width: 20px !important;
+    height: 20px !important;
   }
 
   /* Custom scrollbars: standard properties (Chrome, Edge, Firefox)... */

@@ -15,20 +15,29 @@ import {
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cleanName, MAX_NAME_LENGTH } from "@/lib/vault/model";
+import { PlaceColorPicker } from "@/components/vault/colors";
+import { cleanName, MAX_NAME_LENGTH, type PlaceColor } from "@/lib/vault/model";
 
-export type NameRequest = { title: string; placeholder: string; action: string; name?: string; onSave: (name: string) => void };
+export type NameRequest = {
+  title: string;
+  placeholder: string;
+  action: string;
+  name?: string;
+  color?: PlaceColor;
+  onSave: (name: string, color: PlaceColor) => void;
+};
 export type ConfirmRequest = { title: string; text: string; action: string; onConfirm: () => void };
 
-/** Asks for a folder's or category's name. */
+/** Asks for a folder's or category's name and color. */
 export function NameDialog({ request, onClose }: { request: NameRequest; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
+  const [color, setColor] = useState<PlaceColor>(request.color ?? "none");
 
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = cleanName(String(new FormData(event.currentTarget).get("name")));
     if (!name) return setError("Enter a name.");
-    request.onSave(name);
+    request.onSave(name, color);
     onClose();
   };
 
@@ -57,6 +66,10 @@ export function NameDialog({ request, onClose }: { request: NameRequest; onClose
               {error}
             </p>
           </div>
+          <div className="grid gap-2">
+            <p className="text-sm font-medium">Color</p>
+            <PlaceColorPicker value={color} onChange={setColor} />
+          </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
@@ -64,6 +77,36 @@ export function NameDialog({ request, onClose }: { request: NameRequest; onClose
             <Button type="submit">{request.action}</Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export type ColorRequest = { name: string; color: PlaceColor; onSave: (color: PlaceColor) => void };
+
+/** Any color for a folder or category. */
+export function ColorDialog({ request, onClose }: { request: ColorRequest; onClose: () => void }) {
+  const [color, setColor] = useState(request.color);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Color of {request.name}</DialogTitle>
+        </DialogHeader>
+        <PlaceColorPicker startOpen value={color} onChange={setColor} />
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              request.onSave(color);
+              onClose();
+            }}
+          >
+            Save
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

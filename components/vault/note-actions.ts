@@ -1,30 +1,37 @@
 "use client";
 
 import { toast } from "sonner";
-import { noteText, restoreNote, trashNote, type Note } from "@/lib/vault/model";
 import type { useVault } from "@/components/vault/vault-provider";
+import { noteText, restoreNote, trashNote, type Category, type Note, type NoteColor } from "@/lib/vault/model";
 
 type Commit = ReturnType<typeof useVault>["commit"];
 
-/** Things you can do to a note from its card or the editor. The big ones can be undone. */
-export function noteActions(note: Note, commit: Commit) {
-  const saveWithUndo = (changed: Note, message: string) => {
-    commit({ save: [changed] });
-    toast(message, { action: { label: "Undo", onClick: () => commit({ save: [note] }) } });
+/** Things you can do to one note or to several selected ones. The big ones can be undone. */
+export function noteActions(notes: Note[], commit: Commit) {
+  const saveWithUndo = (change: (note: Note) => Note, message: string) => {
+    commit({ save: notes.map(change) });
+    const text = notes.length > 1 ? `${notes.length} notes ${message}` : message[0].toUpperCase() + message.slice(1);
+    toast(text, { action: { label: "Undo", onClick: () => commit({ save: notes }) } });
   };
+  const allPinned = notes.every((note) => note.pinned);
+
   return {
+    allPinned,
     copy: () =>
-      navigator.clipboard.writeText(noteText(note).trim() || note.title).then(
+      navigator.clipboard.writeText(notes.map((note) => noteText(note).trim() || note.title).join("\n\n")).then(
         () => toast.success("Copied"),
         () => toast.error("Couldn't copy. Open the note and copy the text yourself."),
       ),
-    togglePin: () => commit({ save: [{ ...note, pinned: !note.pinned, archived: false }] }),
-    toggleArchive: () =>
-      note.archived
-        ? saveWithUndo({ ...note, archived: false }, "Moved out of the archive")
-        : saveWithUndo({ ...note, archived: true, pinned: false }, "Archived"),
-    trash: () => saveWithUndo(trashNote(note), "Moved to the trash"),
-    restore: () => saveWithUndo(restoreNote(note), "Restored"),
-    moveTo: (categoryId: string | null) => commit({ save: [{ ...note, categoryId }] }),
+    togglePin: () => commit({ save: notes.map((note) => ({ ...note, pinned: !allPinned, archived: false })) }),
+    setColor: (color: NoteColor) => commit({ save: notes.map((note) => ({ ...note, color })) }),
+    archive: () => saveWithUndo((note) => ({ ...note, archived: true, pinned: false }), "archived"),
+    unarchive: () => saveWithUndo((note) => ({ ...note, archived: false }), "moved out of the archive"),
+    trash: () => saveWithUndo((note) => trashNote(note), "moved to the trash"),
+    restore: () => saveWithUndo(restoreNote, "restored"),
+    moveTo: (category: Category | null) =>
+      saveWithUndo(
+        (note) => ({ ...note, categoryId: category?.id ?? null }),
+        category ? `moved to ${category.name}` : "taken out of the category",
+      ),
   };
 }

@@ -9,7 +9,7 @@ import type { View } from "@/lib/vault/model";
  * a link, so the server isn't told which folder or note was opened.
  */
 
-const PLAIN = ["all", "inbox", "archive", "trash", "browse"] as const;
+const PLAIN = ["all", "archive", "trash", "folders", "categories"] as const;
 
 export const viewKey = (view: View) => ("id" in view ? `${view.name}:${view.id}` : view.name);
 
@@ -22,9 +22,29 @@ function viewParams(view: View): URLSearchParams {
 const push = (params: URLSearchParams) =>
   window.history.pushState(null, "", params.size > 0 ? `?${params}` : window.location.pathname);
 
+/** The last step inside the app, so the back arrow can undo it instead of adding another one. */
+let lastStep: { from: string; to: string } | null = null;
+
 export function goTo(view: View) {
+  const from = window.location.search;
   push(viewParams(view));
+  lastStep = { from, to: window.location.search };
 }
+
+/** The back arrow: one level up. */
+export function goUp(parent: View) {
+  const params = viewParams(parent);
+  const target = params.size > 0 ? `?${params}` : "";
+  if (lastStep?.to === window.location.search && lastStep.from === target) {
+    lastStep = null;
+    window.history.back();
+    return;
+  }
+  goTo(parent);
+}
+
+/** The page that lists all folders or categories */
+export const listOf = (type: "folder" | "category"): View => ({ name: type === "folder" ? "folders" : "categories" });
 
 let openedHere = false;
 

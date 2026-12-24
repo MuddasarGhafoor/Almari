@@ -1,18 +1,15 @@
 import Link from "next/link";
 import { appName } from "@/lib/site";
+import { cn } from "@/lib/utils";
 
-/** A bulb with a keyhole: ideas only you can open. app/icon.svg is the same drawing. */
-function LogoMark() {
+/** A note with a keyhole: only you can open it. app/icon.svg is the same drawing. */
+export function LogoMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" className="size-8 shrink-0" aria-hidden>
-      <rect width="32" height="32" rx="8" className="fill-primary" />
-      <path
-        d="M16 4.5a8.5 8.5 0 0 0-4.5 15.7v.8a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-.8A8.5 8.5 0 0 0 16 4.5z"
-        className="fill-primary-foreground"
-      />
-      <path d="M13.5 25.8h5" strokeWidth="2.2" strokeLinecap="round" className="stroke-primary-foreground" />
-      <circle cx="16" cy="11.5" r="2.5" className="fill-primary" />
-      <path d="M16 11.5V16" strokeWidth="2.2" strokeLinecap="round" className="stroke-primary" />
+    <svg viewBox="2 2 28 28" fill="none" className={cn("size-8 shrink-0", className)} aria-hidden>
+      <path d="M8.5 2.5H20l8 8V25a4.5 4.5 0 0 1-4.5 4.5h-15A4.5 4.5 0 0 1 4 25V7a4.5 4.5 0 0 1 4.5-4.5z" className="fill-brand" />
+      <path d="M20 2.5l8 8h-5.5A2.5 2.5 0 0 1 20 8z" fill="#4d43ae" />
+      <circle cx="16" cy="15.3" r="4.1" fill="#fff" />
+      <path d="M16 15.3v7.3" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" />
     </svg>
   );
 }

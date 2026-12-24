@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The badge covers the buttons at the bottom. Errors still show.
+  devIndicators: false,
   turbopack: {
     rules: {
       "*.css": {

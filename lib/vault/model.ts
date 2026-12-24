@@ -1,29 +1,45 @@
 /**
  * What the vault holds, and the rules for it. Three levels only: folder > category > note.
- * A category can stand on its own; a note without a category is in the Inbox.
+ * A category can stand on its own, and so can a note.
  */
+
+import { richToLines, richToText, type RichNode } from "./rich.ts";
 
 export const NOTE_COLORS = ["none", "red", "orange", "yellow", "green", "teal", "blue", "purple", "gray"] as const;
 export type NoteColor = (typeof NOTE_COLORS)[number];
+/** Folders and categories can also have any other color, as a code such as #3b82f6. */
+export type PlaceColor = NoteColor | `#${string}`;
 
-export type Folder = { type: "folder"; id: string; name: string; createdAt: number };
-export type Category = { type: "category"; id: string; name: string; folderId: string | null; createdAt: number };
+/** Things a folder and a category both have. Older ones were saved without a color or `hidden`. */
+type Place = {
+  id: string;
+  name: string;
+  color?: PlaceColor;
+  /** Its notes don't appear on the Notes page */
+  hidden?: boolean;
+  createdAt: number;
+};
+export type Folder = Place & { type: "folder" };
+export type Category = Place & { type: "category"; folderId: string | null };
 export type ChecklistItem = { id: string; text: string; done: boolean };
 export type Note = {
   type: "note";
   id: string;
-  /** null = Inbox */
+  /** null = no category */
   categoryId: string | null;
   title: string;
-  /** Text notes use `body`, checklists use `items` */
+  /** Text notes use `body` or, with formatting, `rich`. Checklists use `items`. */
   kind: "text" | "list";
   body: string;
+  rich?: RichNode | null;
   items: ChecklistItem[];
   color: NoteColor;
   pinned: boolean;
   archived: boolean;
   /** When it was moved to the trash */
   trashedAt: number | null;
+  /** Place in the list: higher is further up. Set by dragging; until then it's when the note was made. */
+  order?: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -35,7 +51,7 @@ export type Change = { save: VaultItem[]; remove: string[] };
 
 /** What the screen shows. `browse` is the phone's list of folders and categories. */
 export type View =
-  | { name: "all" | "inbox" | "archive" | "trash" | "browse" }
+  | { name: "all" | "archive" | "trash" | "folders" | "categories" }
   | { name: "category" | "folder"; id: string };
 
 export const TRASH_DAYS = 30;
@@ -53,6 +69,7 @@ export function newNote(categoryId: string | null, now = Date.now()): Note {
     title: "",
     kind: "text",
     body: "",
+    rich: null,
     items: [],
     color: "none",
     pinned: false,
@@ -63,24 +80,24 @@ export function newNote(categoryId: string | null, now = Date.now()): Note {
   };
 }
 
-/** The note with new text or items, which moves it to the top of the list. */
+/** The note with new text or items. It keeps its place in the list. */
 export const editNote = (note: Note, part: Partial<Note>): Note => ({ ...note, ...part, updatedAt: Date.now() });
 
 export const isEmptyNote = (note: Note) => !note.title.trim() && !noteText(note).trim();
 
 /** The note's content as plain text (for copying, searching and previews). */
 export function noteText(note: Note): string {
-  return note.kind === "text" ? note.body : note.items.map((item) => item.text).join("\n");
+  if (note.kind === "list") return note.items.map((item) => item.text).join("\n");
+  return note.rich ? richToText(note.rich) : note.body;
 }
 
 /** Text to checklist: one item per line. Back again: one line per item. */
 export function switchKind(note: Note): Note {
-  if (note.kind === "list") return { ...note, kind: "text", body: noteText(note), items: [] };
-  const items = note.body
-    .split("\n")
+  if (note.kind === "list") return { ...note, kind: "text", body: noteText(note), rich: null, items: [] };
+  const items = (note.rich ? richToLines(note.rich) : note.body.split("\n"))
     .filter((line) => line.trim())
     .map((line) => ({ id: newId(), text: line.trim(), done: false }));
-  return { ...note, kind: "list", body: "", items };
+  return { ...note, kind: "list", body: "", rich: null, items };
 }
 
 /** The first web link in the note, for "Open link". Only http(s), so nothing else can be opened. */
@@ -113,28 +130,38 @@ export function categoriesIn(data: VaultData, folderId: string | null): Category
 
 const isActive = (note: Note) => !note.archived && note.trashedAt === null;
 
-/** The note's category, or null for the Inbox (also when the category is gone). */
+/** The note's category, or null if it has none (also when the category is gone). */
 export function categoryOf(data: VaultData, note: Note): Category | null {
   return data.categories.find((category) => category.id === note.categoryId) ?? null;
 }
 
-/** Notes for a view: pinned first, then the last changed. */
+/** Notes for a view: pinned first, then in their own order. */
+/** Which page of the menu you are on: a folder or category belongs to the page that lists it. */
+export function pageOf(data: VaultData, view: View): "all" | "archive" | "trash" | "folders" | "categories" {
+  if (view.name === "folder") return "folders";
+  if (view.name !== "category") return view.name;
+  return data.categories.find((category) => category.id === view.id)?.folderId ? "folders" : "categories";
+}
+
 export function notesIn(data: VaultData, view: View): Note[] {
   const categories = new Map(data.categories.map((category) => [category.id, category]));
+  const hiddenFolders = new Set(data.folders.filter((folder) => folder.hidden).map((folder) => folder.id));
   const shows = (note: Note): boolean => {
     if (view.name === "trash") return note.trashedAt !== null;
     if (view.name === "archive") return note.archived && note.trashedAt === null;
     if (!isActive(note)) return false;
     const category = note.categoryId ? categories.get(note.categoryId) : undefined;
-    if (view.name === "inbox") return !category;
     if (view.name === "category") return category?.id === view.id;
     if (view.name === "folder") return category?.folderId === view.id;
-    return true;
+    return !category || !(category.hidden || hiddenFolders.has(category.folderId ?? ""));
   };
-  return data.notes.filter(shows).sort(view.name === "trash" ? byTrashed : byPinnedThenNewest);
+  return data.notes.filter(shows).sort(view.name === "trash" ? byTrashed : byPinnedThenOrder);
 }
 
-const byPinnedThenNewest = (a: Note, b: Note) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt;
+const orderOf = (note: Note) => note.order ?? note.createdAt;
+/** The id decides between equals, so every device shows the same order. */
+const byPinnedThenOrder = (a: Note, b: Note) =>
+  Number(b.pinned) - Number(a.pinned) || orderOf(b) - orderOf(a) || (a.id < b.id ? -1 : 1);
 const byTrashed = (a: Note, b: Note) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0);
 
 /** Finds notes that contain every word, also by category or folder name. Includes the archive, not the trash. */
@@ -150,7 +177,7 @@ export function searchNotes(data: VaultData, query: string): Note[] {
       const text = [note.title, noteText(note), category?.name, folder].join("\n").toLocaleLowerCase();
       return words.every((word) => text.includes(word));
     })
-    .sort(byPinnedThenNewest);
+    .sort(byPinnedThenOrder);
 }
 
 export const trashDaysLeft = (note: Note, now = Date.now()) =>
@@ -164,7 +191,7 @@ export function deleteFolder(data: VaultData, id: string): Change {
   return { save: categories.map((category) => ({ ...category, folderId: null })), remove: [id] };
 }
 
-/** Deleting a category moves its notes to the trash. Restored later, they are in the Inbox. */
+/** Deleting a category moves its notes to the trash. Restored later, they have no category. */
 export function deleteCategory(data: VaultData, id: string, now = Date.now()): Change {
   const notes = data.notes.filter((note) => note.categoryId === id);
   return {
@@ -177,6 +204,31 @@ export const trashNote = (note: Note, now = Date.now()): Note => ({ ...note, pin
 /** Back to where it was, out of the archive too. */
 export const restoreNote = (note: Note): Note => ({ ...note, archived: false, trashedAt: null });
 
+/**
+ * Puts a note at another place in the list it is shown in. Returns the notes to save: usually
+ * only that one, because it gets a number between its new neighbours.
+ */
+export function moveNote(list: Note[], id: string, to: number): Note[] {
+  const note = list.find((item) => item.id === id);
+  if (!note) return [];
+  const others = list.filter((item) => item.id !== id);
+  const above = others[to - 1];
+  const below = others[to];
+  if (!above && !below) return [];
+  if (!above) return [{ ...note, order: orderOf(below) + 1 }];
+  if (!below) return [{ ...note, order: orderOf(above) - 1 }];
+  if (orderOf(above) - orderOf(below) > 0.01) return [{ ...note, order: (orderOf(above) + orderOf(below)) / 2 }];
+
+  // No room between the two: push the ones above up a little.
+  let last = orderOf(below) + 1;
+  const saved = [{ ...note, order: last }];
+  for (let index = to - 1; index >= 0 && orderOf(others[index]) <= last; index--) {
+    last += 1;
+    saved.push({ ...others[index], order: last });
+  }
+  return saved;
+}
+
 /** Notes that have been in the trash for 30 days. */
 export const expiredNotes = (data: VaultData, now = Date.now()) =>
   data.notes.filter((note) => note.trashedAt !== null && now - note.trashedAt >= TRASH_DAYS * DAY).map((note) => note.id);
@@ -184,9 +236,10 @@ export const expiredNotes = (data: VaultData, now = Date.now()) =>
 // --- The same thing changed on two devices --------------------------------------------------
 
 /** Fields that only make sense together: half of one text and half of another would be nonsense. */
-const TEXT_FIELDS = ["title", "kind", "body", "items"];
+const TEXT_FIELDS = ["title", "kind", "body", "rich", "items"];
 
-const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Things older versions of the app didn't save yet count as null. */
+const equal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
  * Combines two versions of one item. `base` is the version both started from. Changes to

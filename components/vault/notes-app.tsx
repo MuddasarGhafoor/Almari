@@ -1,279 +1,274 @@
 "use client";
 
-import { useState } from "react";
-import { FolderClosed, Inbox, Layers, Lock, NotebookText, Plus, Search, X, type LucideIcon } from "lucide-react";
-import { Logo } from "@/components/logo";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Lock, Plus, Search, X } from "lucide-react";
+import { LogoMark } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
-import { AccountMenu, SyncBanner, SyncText } from "@/components/vault/account-menu";
+import { AccountMenu } from "@/components/vault/account-menu";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/vault/dialogs";
 import { NoteCard } from "@/components/vault/note-card";
 import { NoteEditor } from "@/components/vault/note-editor";
-import { PlaceList } from "@/components/vault/place-list";
+import { NoteGrid } from "@/components/vault/note-grid";
+import { PhoneBar } from "@/components/vault/phone-bar";
+import { usePlaceActions } from "@/components/vault/place-actions";
+import { CategoriesPage, FoldersPage, Message, PlaceHeader } from "@/components/vault/place-pages";
+import { SelectionBar, useSelection, useSelectionBox } from "@/components/vault/selection";
+import { Sidebar } from "@/components/vault/sidebar";
+import { SyncBanner, SyncButton } from "@/components/vault/sync-status";
 import { TestNotesBanner } from "@/components/vault/test-notes";
-import { closeNote, goTo, openNote, usePlace, viewKey } from "@/components/vault/use-place";
+import { closeNote, openNote, usePlace, viewKey } from "@/components/vault/use-place";
 import { useSyncState, useVault, useVaultActions } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
 import {
-  categoriesIn,
-  categoryOf,
+  moveNote,
   newNote,
   notesIn,
   searchNotes,
-  TRASH_DAYS,
   type Note,
   type VaultData,
   type View,
 } from "@/lib/vault/model";
 
+const PAGE_NAMES = { all: "Notes", archive: "Archive", trash: "Trash", folders: "Folders", categories: "Categories" };
+
+/** Pages that show folders or categories instead of notes */
+const NO_NOTES: View["name"][] = ["folder", "folders", "categories"];
+
 export function NotesApp() {
   const { data, commit } = useVault();
   const { lockNow } = useVaultActions();
-  const place = usePlace();
+  const { view: asked, noteId } = usePlace();
   const [query, setQuery] = useState("");
   /** A new note, until its first words are saved */
   const [fresh, setFresh] = useState<Note | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
 
-  const view = existingView(data, place.view);
+  const view = useMemo(() => existingView(data, asked), [data, asked]);
+  const places = usePlaceActions(view);
   const searching = query.trim() !== "";
-  const notes = searching ? searchNotes(data, query) : notesIn(data, view);
-  const opened = place.noteId
-    ? (data.notes.find((note) => note.id === place.noteId) ?? (fresh?.id === place.noteId ? fresh : null))
-    : null;
+  const place =
+    view.name === "folder"
+      ? data.folders.find((folder) => folder.id === view.id)
+      : view.name === "category"
+        ? data.categories.find((category) => category.id === view.id)
+        : undefined;
+  const folder = !searching && place?.type === "folder" ? place : null;
+
+  const notes = useMemo(
+    () => (searching ? searchNotes(data, query) : NO_NOTES.includes(view.name) ? [] : notesIn(data, view)),
+    [data, view, searching, query],
+  );
+  const selection = useSelection(notes, searching ? "search" : viewKey(view));
+  const selectionBox = useSelectionBox(selection);
+  const opened = noteId ? (data.notes.find((note) => note.id === noteId) ?? (fresh?.id === noteId ? fresh : null)) : null;
+
+  // Dragging makes no sense in results, or in the trash, which is sorted by day.
+  const hasOwnOrder = !searching && view.name !== "trash";
+  const sections = useMemo(
+    () => [notes.filter((note) => note.pinned && hasOwnOrder), notes.filter((note) => !note.pinned || !hasOwnOrder)].filter((list) => list.length > 0),
+    [notes, hasOwnOrder],
+  );
+  const move = (list: Note[], id: string, to: number) => commit({ save: moveNote(list, id, to) });
+  const moveToEnd = useCallback(
+    (id: string, end: "top" | "bottom") => {
+      const list = sections.find((section) => section.some((note) => note.id === id)) ?? [];
+      commit({ save: moveNote(list, id, end === "top" ? 0 : list.length - 1) });
+    },
+    [sections, commit],
+  );
 
   const addNote = () => {
     const note = newNote(view.name === "category" ? view.id : null);
     setFresh(note);
     openNote(note.id);
   };
+  const add =
+    folder || (!searching && view.name === "categories")
+      ? { label: "New category", run: () => places.addCategory(folder) }
+      : !searching && view.name === "folders"
+        ? { label: "New folder", run: places.addFolder }
+        : { label: "New note", run: addNote };
 
-  const askDeleteForever = (ids: string[]) =>
-    setConfirming({
-      title: ids.length === 1 ? "Delete this note forever?" : `Delete ${ids.length} notes forever?`,
-      text: "This can't be undone.",
-      action: "Delete forever",
-      onConfirm: () => {
-        commit({ remove: ids });
-        if (opened) closeNote();
-      },
-    });
-
-  const placeName = (note: Note) => {
-    const category = categoryOf(data, note);
-    if (!category) return "Inbox";
-    const folder = data.folders.find((item) => item.id === category.folderId);
-    return folder ? `${folder.name} / ${category.name}` : category.name;
-  };
-  const showPlace = searching || view.name !== "category";
+  const openedId = opened?.id;
+  const clearSelection = selection.clear;
+  const askDeleteForever = useCallback(
+    (ids: string[]) =>
+      setConfirming({
+        title: ids.length === 1 ? "Delete this note forever?" : `Delete ${ids.length} notes forever?`,
+        text: "This can't be undone.",
+        action: "Delete forever",
+        onConfirm: () => {
+          commit({ remove: ids });
+          clearSelection();
+          if (openedId) closeNote();
+        },
+      }),
+    [commit, clearSelection, openedId],
+  );
 
   return (
-    <div className="flex flex-1">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar md:flex">
-        <div className="flex h-16 shrink-0 items-center px-4">
-          <Logo />
-        </div>
-        <div className="flex-1 overflow-y-auto px-2 py-2">
-          <PlaceList current={view} />
-        </div>
-        <SyncText className="border-t px-4 py-3 text-xs text-muted-foreground" />
-      </aside>
+    <div className="flex flex-1 overflow-x-clip">
+      <Sidebar current={view} />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-1 border-b bg-background px-4 sm:px-6">
-          <div className="relative mr-1 min-w-0 flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => event.key === "Escape" && setQuery("")}
-              placeholder="Search all notes"
-              aria-label="Search all notes"
-              autoComplete="off"
-              className="h-10 w-full max-w-xl rounded-lg border border-input bg-card pr-10 pl-9 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-            />
-          </div>
-          {searching && (
-            <Button variant="ghost" size="lg" onClick={() => setQuery("")}>
-              <X /> Clear
-            </Button>
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1 border-b bg-background px-4 sm:px-6 md:h-16">
+          {selection.active ? (
+            <SelectionBar notes={selection.selected} onClear={selection.clear} onDeleteForever={askDeleteForever} />
+          ) : (
+            <>
+              <LogoMark className="mr-2 md:hidden" />
+              <SearchField value={query} onChange={setQuery} />
+              <SyncButton />
+              {/* On phones these are in the menu of the bottom bar. */}
+              <div className="flex shrink-0 items-center gap-1 max-md:hidden">
+                <ThemeToggle />
+                <Button variant="ghost" size="icon-lg" onClick={lockNow} aria-label="Lock" title="Lock">
+                  <Lock />
+                </Button>
+                <AccountMenu />
+              </div>
+            </>
           )}
-          <ThemeToggle />
-          <Button variant="ghost" size="icon-lg" onClick={lockNow} aria-label="Lock" title="Lock">
-            <Lock />
-          </Button>
-          <AccountMenu />
         </header>
         <SyncBanner />
         <TestNotesBanner />
 
-        <main className="flex-1 px-4 py-6 pb-28 sm:px-6 md:pb-10">
-          {view.name === "browse" && !searching ? (
-            <div className="md:hidden">
-              <PlaceList current={view} />
-            </div>
-          ) : (
-            <>
-              <div className="mb-5 flex min-h-10 items-center justify-between gap-4">
-                <Heading data={data} view={view} searching={searching} count={notes.length} />
-                {!searching && view.name === "trash" && notes.length > 0 && (
-                  <Button variant="outline" size="lg" onClick={() => askDeleteForever(notes.map((note) => note.id))}>
-                    Empty trash
-                  </Button>
-                )}
-                {!searching && view.name !== "trash" && view.name !== "archive" && view.name !== "folder" && (
-                  <Button size="lg" onClick={addNote} className="h-10 px-4 max-md:hidden">
-                    <Plus /> New note
-                  </Button>
-                )}
-              </div>
-
-              {!searching && view.name === "folder" && <FolderCategories data={data} folderId={view.id} />}
-
-              {notes.length > 0 ? (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3 max-sm:grid-cols-2 max-[22rem]:grid-cols-1 sm:gap-4">
-                  {notes.map((note) => (
-                    <NoteCard
-                      key={note.id}
-                      note={note}
-                      place={showPlace ? placeName(note) + (searching && note.archived ? ", archived" : "") : undefined}
-                      onDeleteForever={() => askDeleteForever([note.id])}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <EmptyMessage view={view} searching={searching} />
-              )}
-            </>
+        <main onMouseDown={selectionBox.onMouseDown} className="flex flex-1 flex-col px-4 pt-5 pb-32 sm:px-6">
+          <h1 className="sr-only">{searching ? "Search" : (place?.name ?? PAGE_NAMES[view.name as keyof typeof PAGE_NAMES])}</h1>
+          {searching && (
+            <p role="status" className="sr-only">
+              {notes.length === 1 ? "1 note found" : `${notes.length} notes found`}
+            </p>
           )}
+          {!searching && place && <PlaceHeader place={place} places={places} />}
+          {!searching && view.name === "trash" && notes.length > 0 && (
+            <Button variant="outline" size="lg" onClick={() => askDeleteForever(notes.map((note) => note.id))} className="mb-4 self-end">
+              Empty trash
+            </Button>
+          )}
+
+          {!searching && view.name === "folders" ? (
+            <FoldersPage places={places} />
+          ) : folder || (!searching && view.name === "categories") ? (
+            <CategoriesPage folder={folder} places={places} />
+          ) : notes.length === 0 ? (
+            <EmptyMessage view={view} searching={searching} />
+          ) : (
+            sections.map((list, index) => (
+              <div key={list[0].pinned && hasOwnOrder ? "pinned" : "others"} className={cn(index > 0 && "mt-6 border-t pt-6")}>
+                <NoteGrid
+                  notes={list}
+                  canDrag={hasOwnOrder && !selection.active}
+                  onMove={(id, to) => move(list, id, to)}
+                  onHold={selection.toggle}
+                >
+                  {(note) => (
+                    <NoteCard
+                      note={note}
+                      selected={selection.ids.has(note.id)}
+                      selecting={selection.active}
+                      onToggle={selection.toggle}
+                      onDeleteForever={askDeleteForever}
+                      onMoveToEnd={hasOwnOrder ? moveToEnd : undefined}
+                    />
+                  )}
+                </NoteGrid>
+              </div>
+            ))
+          )}
+          {selectionBox.drawn}
         </main>
       </div>
 
-      <PhoneBar view={view} onNew={addNote} onGo={() => setQuery("")} />
-
-      {opened && (
-        <NoteEditor key={opened.id} note={opened} onDeleteForever={() => askDeleteForever([opened.id])} />
+      {!searching && view.name !== "trash" && view.name !== "archive" && (
+        <Button
+          onClick={add.run}
+          aria-label={add.label}
+          title={add.label}
+          className="fixed right-8 bottom-8 z-20 size-14 rounded-2xl bg-brand text-white shadow-lg hover:bg-brand hover:brightness-110 max-md:hidden"
+        >
+          <Plus className="size-6" />
+        </Button>
       )}
+      <PhoneBar view={view} add={add} onGo={() => setQuery("")} />
+
+      {opened && <NoteEditor key={opened.id} note={opened} onDeleteForever={() => askDeleteForever([opened.id])} />}
+      {places.dialogs}
       {confirming && <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />}
     </div>
   );
 }
 
-/** An address can point to a folder or category that was deleted: show all notes then. */
+/** An address can point to a folder or category that was deleted: show the notes then. */
 function existingView(data: VaultData, view: View): View {
   if (view.name === "category" && !data.categories.some((category) => category.id === view.id)) return { name: "all" };
   if (view.name === "folder" && !data.folders.some((folder) => folder.id === view.id)) return { name: "all" };
   return view;
 }
 
-function Heading({ data, view, searching, count }: { data: VaultData; view: View; searching: boolean; count: number }) {
-  if (searching) return <Title text={count === 1 ? "1 note found" : `${count} notes found`} />;
-  switch (view.name) {
-    case "category": {
-      const category = data.categories.find((item) => item.id === view.id);
-      const folder = data.folders.find((item) => item.id === category?.folderId);
-      return <Title text={category?.name ?? ""} parent={folder && { label: folder.name, view: { name: "folder", id: folder.id } }} />;
-    }
-    case "folder":
-      return <Title text={data.folders.find((folder) => folder.id === view.id)?.name ?? ""} />;
-    case "inbox":
-      return <Title text="Inbox" hint="Notes without a category" />;
-    case "archive":
-      return <Title text="Archive" hint="Out of the way, but still found by search" />;
-    case "trash":
-      return <Title text="Trash" hint={`Notes are deleted after ${TRASH_DAYS} days`} />;
-    default:
-      return <Title text="All notes" />;
-  }
-}
+const isMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
 
-function Title({ text, hint, parent }: { text: string; hint?: string; parent?: { label: string; view: View } }) {
-  return (
-    <div className="min-w-0">
-      {parent && (
-        <button type="button" onClick={() => goTo(parent.view)} className="text-sm text-muted-foreground hover:text-foreground">
-          {parent.label}
-        </button>
-      )}
-      <h1 className="truncate text-2xl font-semibold tracking-tight">{text}</h1>
-      {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
-    </div>
-  );
-}
+function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const clear = () => {
+    onChange("");
+    input.current?.blur();
+  };
 
-/** The categories inside a folder, above its notes. */
-function FolderCategories({ data, folderId }: { data: VaultData; folderId: string }) {
-  const categories = categoriesIn(data, folderId);
-  if (categories.length === 0) return null;
+  // Ctrl+K (or Cmd+K) from anywhere
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      if (document.querySelector(':is([role="dialog"], [role="alertdialog"])[data-open]')) return;
+      input.current?.focus();
+      input.current?.select();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
-    <div className="mb-8 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:gap-3">
-      {categories.map((category) => {
-        const count = notesIn(data, { name: "category", id: category.id }).length;
-        return (
-          <button
-            key={category.id}
-            type="button"
-            onClick={() => goTo({ name: "category", id: category.id })}
-            className="flex min-w-0 items-center gap-3 rounded-xl border bg-card p-3 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+    <div data-slide className="min-w-0 flex-1 md:mr-1">
+      <div className="group/search relative md:max-w-xl">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <input
+          ref={input}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => event.key === "Escape" && clear()}
+          placeholder="Search"
+          aria-label="Search notes"
+          autoComplete="off"
+          enterKeyHint="search"
+          className="h-10 w-full rounded-lg border border-input bg-card pr-10 pl-9 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+        />
+        {value ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={clear}
+            aria-label="Clear the search"
+            className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground active:-translate-y-1/2!"
           >
-            <Layers className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-medium">{category.name}</span>
-              <span className="block text-xs text-muted-foreground">{count === 1 ? "1 note" : `${count} notes`}</span>
-            </span>
-          </button>
-        );
-      })}
+            <X />
+          </Button>
+        ) : (
+          <kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded border px-1.5 py-0.5 font-sans text-xs text-muted-foreground group-focus-within/search:hidden max-md:hidden">
+            {isMac() ? "⌘ K" : "Ctrl K"}
+          </kbd>
+        )}
+      </div>
     </div>
   );
 }
 
 function EmptyMessage({ view, searching }: { view: View; searching: boolean }) {
   const sync = useSyncState();
-  const text = sync.status === "first" ? "Getting your notes." : searching
-    ? "Nothing matches. Try fewer or different words."
-    : {
-        all: "Your first note starts with New note.",
-        inbox: "Everything has its place.",
-        archive: "Archived notes appear here.",
-        trash: "The trash is empty.",
-        browse: "",
-        category: "No notes here yet.",
-        folder: "Add a category to this folder from its menu, then put notes in it.",
-      }[view.name];
-  return <p className="rounded-xl border border-dashed px-4 py-14 text-center text-sm text-pretty text-muted-foreground">{text}</p>;
-}
-
-/** Phones: the main places and a button for a new note, within reach of the thumb. */
-function PhoneBar({ view, onNew, onGo }: { view: View; onNew: () => void; onGo: () => void }) {
-  const tabs: { label: string; icon: LucideIcon; view: View; isCurrent: boolean }[] = [
-    { label: "Notes", icon: NotebookText, view: { name: "all" }, isCurrent: view.name === "all" },
-    { label: "Inbox", icon: Inbox, view: { name: "inbox" }, isCurrent: view.name === "inbox" },
-    { label: "Folders", icon: FolderClosed, view: { name: "browse" }, isCurrent: view.name !== "all" && view.name !== "inbox" },
-  ];
-  return (
-    <nav
-      aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 items-center border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
-    >
-      {tabs.map((tab) => (
-        <button
-          key={tab.label}
-          type="button"
-          aria-current={tab.isCurrent ? "page" : undefined}
-          onClick={() => {
-            onGo();
-            if (viewKey(tab.view) !== viewKey(view)) goTo(tab.view);
-          }}
-          className={cn("flex h-16 flex-col items-center justify-center gap-1 text-xs text-muted-foreground", tab.isCurrent && "font-medium text-foreground")}
-        >
-          <tab.icon className="size-5" />
-          {tab.label}
-        </button>
-      ))}
-      <Button onClick={onNew} aria-label="New note" className="size-12 justify-self-center rounded-xl">
-        <Plus className="size-5" />
-      </Button>
-    </nav>
-  );
+  if (sync.status === "first") return <Message>Getting your notes.</Message>;
+  if (searching) return <Message>Nothing matches. Try fewer or different words.</Message>;
+  if (view.name === "archive") return <Message>Archived notes appear here.</Message>;
+  if (view.name === "trash") return <Message>The trash is empty.</Message>;
+  return <Message>No notes yet. Use the plus button to write one.</Message>;
 }

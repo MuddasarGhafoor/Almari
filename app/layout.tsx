@@ -34,7 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <TooltipProvider>{children}</TooltipProvider>
         </div>
         {/* On phones, messages sit above the bottom bar. */}
-        <Toaster position="bottom-right" mobileOffset={{ bottom: "calc(5rem + env(safe-area-inset-bottom))" }} />
+        <Toaster position="bottom-center" mobileOffset={{ bottom: "calc(6rem + env(safe-area-inset-bottom))" }} />
       </body>
     </html>
   );

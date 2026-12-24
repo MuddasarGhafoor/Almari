@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { EditorContent } from "@tiptap/react";
 import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  Baseline,
+  ChevronDown,
+  CircleDashed,
   Copy,
   ExternalLink,
+  Layers,
   ListChecks,
   Palette,
   Pin,
@@ -20,29 +25,25 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ColorPicker, PaintedIcon } from "@/components/vault/colors";
 import { noteActions } from "@/components/vault/note-actions";
+import { PlaceMenu } from "@/components/vault/place-menu";
+import { FormatBar, useNoteTextEditor } from "@/components/vault/rich-text";
 import { closeNote } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
 import {
-  categoriesIn,
   categoryOf,
   editNote,
   firstLink,
   isEmptyNote,
   mergeVersions,
   newId,
-  NOTE_COLORS,
-  sortedFolders,
   switchKind,
   type Note,
 } from "@/lib/vault/model";
 
 const SAVE_DELAY = 400;
-const INBOX = "inbox";
-/** Stays under the limit for one locked note (MAX_SEALED), also in Urdu and other scripts. */
-const MAX_BODY_LENGTH = 90_000;
 
 /** Opens one note. Changes save by themselves; a note left empty is removed. Use `key={note.id}`. */
 export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteForever: () => void }) {
@@ -55,6 +56,9 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const save = useRef(commit);
   const [focusItem, setFocusItem] = useState<string | null>(null);
+  const [formatting, setFormatting] = useState(false);
+  /** The note's window: menus stay inside it */
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     save.current = commit;
@@ -120,9 +124,18 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
     closeNote();
   };
 
-  const actions = noteActions(draft, commit);
+  const actions = noteActions([draft], commit);
   const inTrash = draft.trashedAt !== null;
   const link = firstLink(draft);
+  const category = categoryOf(data, draft);
+  const folder = category && data.folders.find((item) => item.id === category.folderId);
+  const editor = useNoteTextEditor({
+    body: draft.body,
+    rich: draft.rich,
+    editable: !inTrash,
+    autoFocus: !inTrash && isEmptyNote(note),
+    onChange: edit,
+  });
 
   const setItem = (id: string, part: { text?: string; done?: boolean }) =>
     edit({ items: draft.items.map((item) => (item.id === id ? { ...item, ...part } : item)) });
@@ -136,17 +149,10 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
     edit({ items: draft.items.toSpliced(index, 1) });
   };
 
-  const places = [
-    { value: INBOX, label: "Inbox" },
-    ...categoriesIn(data, null).map((category) => ({ value: category.id, label: category.name })),
-    ...sortedFolders(data).flatMap((folder) =>
-      categoriesIn(data, folder.id).map((category) => ({ value: category.id, label: `${folder.name} / ${category.name}` })),
-    ),
-  ];
-
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
+        ref={setFrame}
         showCloseButton={false}
         data-note-color={draft.color}
         className="flex flex-col gap-0 bg-note p-0 max-sm:inset-0 max-sm:h-dvh max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none sm:max-h-[85dvh] sm:min-h-80 sm:max-w-2xl"
@@ -160,22 +166,26 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
           {inTrash ? (
             <p className="px-2 text-muted-foreground">In the trash</p>
           ) : (
-            <Select
-              items={places}
-              value={categoryOf(data, draft)?.id ?? INBOX}
-              onValueChange={(value) => change({ ...draft, categoryId: value === INBOX ? null : value })}
+            <PlaceMenu
+              current={category?.id ?? null}
+              boundary={frame}
+              onPick={(next) => change({ ...draft, categoryId: next?.id ?? null })}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  aria-label={`Category: ${category?.name ?? "none"}`}
+                  className="max-w-[60%] min-w-0 shrink justify-start gap-2 font-normal hover:bg-foreground/5 aria-expanded:bg-foreground/5"
+                />
+              }
             >
-              <SelectTrigger aria-label="Category" className="max-w-56 min-w-0 border-transparent bg-transparent hover:bg-foreground/5 dark:bg-transparent">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="max-h-72 min-w-48">
-                {places.map((place) => (
-                  <SelectItem key={place.value} value={place.value}>
-                    {place.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <PaintedIcon icon={category ? Layers : CircleDashed} color={category?.color} />
+              <span className="truncate">
+                {folder && <span className="text-muted-foreground">{folder.name} / </span>}
+                {category?.name ?? "No category"}
+              </span>
+              <ChevronDown className="text-muted-foreground" />
+            </PlaceMenu>
           )}
           <div className="ml-auto flex items-center gap-1">
             {!inTrash && (
@@ -200,6 +210,11 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
           <textarea
             value={draft.title}
             onChange={(event) => edit({ title: event.target.value.replace(/\n/g, " ") })}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (draft.kind === "text") editor?.commands.focus("start");
+            }}
             readOnly={inTrash}
             rows={1}
             maxLength={200}
@@ -208,16 +223,8 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
             className="field-sizing-content w-full shrink-0 resize-none bg-transparent text-xl font-medium outline-none placeholder:text-muted-foreground"
           />
           {draft.kind === "text" ? (
-            <textarea
-              value={draft.body}
-              onChange={(event) => edit({ body: event.target.value })}
-              readOnly={inTrash}
-              maxLength={MAX_BODY_LENGTH}
-              autoFocus={!inTrash && isEmptyNote(note)}
-              placeholder="Write a note or paste a link"
-              aria-label="Note"
-              className="field-sizing-content min-h-32 w-full flex-1 resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground"
-            />
+            // A click below the text also puts the cursor in it.
+            <EditorContent editor={editor} className="flex flex-1 flex-col [&>.ProseMirror]:flex-1" />
           ) : (
             <div className="space-y-1">
               {draft.items.map((item, index) => (
@@ -263,7 +270,8 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-3">
+        {formatting && editor && draft.kind === "text" && !inTrash && <FormatBar editor={editor} />}
+        <div className="flex flex-wrap items-center gap-1 border-t border-foreground/10 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-2">
           {inTrash ? (
             <>
               <Button variant="ghost" onClick={() => finish(actions.restore)}>
@@ -275,22 +283,25 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
             </>
           ) : (
             <>
+              {draft.kind === "text" && (
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  aria-label="Formatting"
+                  title="Formatting"
+                  aria-expanded={formatting}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setFormatting(!formatting)}
+                >
+                  <Baseline />
+                </Button>
+              )}
               <Popover>
                 <PopoverTrigger render={<Button variant="ghost" size="icon-lg" aria-label="Color" title="Color" />}>
                   <Palette />
                 </PopoverTrigger>
-                <PopoverContent side="top" align="start" className="flex w-auto flex-row flex-wrap gap-2 p-3">
-                  {NOTE_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      data-note-color={color}
-                      aria-label={color === "none" ? "No color" : color}
-                      aria-pressed={draft.color === color}
-                      onClick={() => change({ ...draft, color })}
-                      className="size-7 rounded-full border border-foreground/20 bg-note outline-offset-2 outline-ring aria-pressed:outline-2"
-                    />
-                  ))}
+                <PopoverContent side="top" align="start" className="w-72 p-3">
+                  <ColorPicker value={draft.color} onChange={(color) => change({ ...draft, color })} />
                 </PopoverContent>
               </Popover>
               <Button
@@ -316,7 +327,7 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
                 aria-label={draft.archived ? "Take out of archive" : "Archive"}
                 title={draft.archived ? "Take out of archive" : "Archive"}
                 disabled={isEmptyNote(draft)}
-                onClick={() => finish(actions.toggleArchive)}
+                onClick={() => finish(draft.archived ? actions.unarchive : actions.archive)}
               >
                 {draft.archived ? <ArchiveRestore /> : <Archive />}
               </Button>

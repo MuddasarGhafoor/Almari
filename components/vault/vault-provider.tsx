@@ -49,6 +49,8 @@ const CHECK_EVERY = 20_000;
 
 const StateContext = createContext<State>({ status: "loading" });
 const SyncContext = createContext<SyncState>({ status: "synced" });
+/** `checking` is true while someone waits for a sync they asked for. */
+const SyncNowContext = createContext<{ checking: boolean; syncNow: () => void }>({ checking: false, syncNow: () => {} });
 const ActionsContext = createContext<ReturnType<typeof makeActions> | null>(null);
 const OpenContext = createContext<OpenVault | null>(null);
 
@@ -247,6 +249,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const reauth = useRef<string | null>(null);
   const watchers = useRef(new Map<string, (item: VaultItem) => void>());
   const syncSoon = useRef<(delay?: number) => void>(() => {});
+  const runSync = useRef<() => Promise<void>>(async () => {});
+  const [checking, setChecking] = useState(false);
 
   const tell = useCallback((message: Message) => channel.current?.postMessage(message), []);
 
@@ -364,6 +368,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(timer);
       timer = setTimeout(run, delay);
     };
+    runSync.current = run;
     const onShow = () => {
       if (document.visibilityState === "visible") void run();
     };
@@ -384,6 +389,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       void run();
       stopped = true;
       syncSoon.current = () => {};
+      runSync.current = async () => {};
       clearTimeout(timer);
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onShow);
@@ -449,13 +455,22 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       },
     };
   }, [account, tell]);
+  const syncNow = useCallback(async () => {
+    setChecking(true);
+    // Long enough to see that something happened.
+    await Promise.all([runSync.current(), new Promise((resolve) => setTimeout(resolve, 700))]);
+    setChecking(false);
+  }, []);
+  const syncControl = useMemo(() => ({ checking, syncNow }), [checking, syncNow]);
   const open = useMemo(() => (data ? { data, commit, watch } : null), [data, commit, watch]);
 
   return (
     <StateContext value={state}>
       <ActionsContext value={actions}>
         <SyncContext value={sync}>
-          <OpenContext value={open}>{children}</OpenContext>
+          <SyncNowContext value={syncControl}>
+            <OpenContext value={open}>{children}</OpenContext>
+          </SyncNowContext>
         </SyncContext>
       </ActionsContext>
     </StateContext>
@@ -466,6 +481,7 @@ class TooLongError extends Error {}
 
 export const useVaultState = () => use(StateContext);
 export const useSyncState = () => use(SyncContext);
+export const useSyncNow = () => use(SyncNowContext);
 
 export function useVaultActions() {
   const actions = use(ActionsContext);
