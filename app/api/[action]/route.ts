@@ -16,9 +16,10 @@ const actions: { [A in Action]: (body: RequestOf<A>) => Promise<Replies[A]> } = 
   "recover-finish": account.recoverFinish,
   "change-password": account.changePassword,
   "delete-account": account.deleteAccount,
+  "add-private": account.addPrivate,
+  account: pin.account,
   "set-pin": pin.setPin,
   "check-pin": pin.checkPin,
-  "remove-pin": pin.removePin,
   "link-info": linkInfo,
   sync,
 };

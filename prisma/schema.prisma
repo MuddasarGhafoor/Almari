@@ -105,8 +105,9 @@ model Vault {
   revision     Int      @default(0)
   /// Size of all records together, for the space limit
   bytes        Int      @default(0)
-  createdAt    DateTime @default(now())
+  createdAt    DateTime    @default(now())
   records      Record[]
+  privatePin   PrivatePin?
 
   @@map("vault")
 }
@@ -128,13 +129,29 @@ model Record {
   @@map("record")
 }
 
-/// The PIN of one signed-in device (see lib/server/pin.ts)
+/// The PIN that opens the private notes, one for all devices of the account (see lib/server/pin.ts)
+model PrivatePin {
+  userId    String   @id
+  vault     Vault    @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  /// New for every PIN
+  id        String
+  /// The other half of the key, locked with the vault key: only the account's devices can read it
+  sealed    String
+  /// Hash of the proof that someone typed the right PIN
+  hash      String
+  /// The server's half of the key
+  secret    String
+  failed    Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@map("private_pin")
+}
+
+/// Not used anymore: until 2026-12-25 every device had its own PIN for opening the app.
 model Pin {
   sessionId String   @id
   session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  /// Hash of the proof that someone typed the right PIN on that device
   hash      String
-  /// The server's half of the key that unlocks the vault on that device
   secret    String
   failed    Int      @default(0)
   createdAt DateTime @default(now())

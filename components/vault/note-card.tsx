@@ -30,6 +30,7 @@ import { PaintedIcon } from "@/components/vault/colors";
 import { LinkBox } from "@/components/vault/link-box";
 import { noteActions } from "@/components/vault/note-actions";
 import { PlaceMenu } from "@/components/vault/place-menu";
+import { useMoveSpace } from "@/components/vault/private-door";
 import { RichText } from "@/components/vault/rich-text";
 import { openNote } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
@@ -55,6 +56,7 @@ type Props = {
 export const NoteCard = memo(function NoteCard({ note, selected, selecting, onToggle, onDeleteForever, onMoveToEnd }: Props) {
   const { data, commit } = useVault();
   const actions = noteActions([note], commit);
+  const moveSpace = useMoveSpace();
   const links = noteLinks(note);
   const inTrash = note.trashedAt !== null;
   const items = note.items.filter((item) => item.text.trim());
@@ -187,6 +189,9 @@ export const NoteCard = memo(function NoteCard({ note, selected, selecting, onTo
                 )}
                 <DropdownMenuItem onClick={note.archived ? actions.unarchive : actions.archive}>
                   {note.archived ? <ArchiveRestore /> : <Archive />} {note.archived ? "Take out of archive" : "Archive"}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => moveSpace.run([note])}>
+                  <moveSpace.Icon /> {moveSpace.label}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onClick={actions.trash}>

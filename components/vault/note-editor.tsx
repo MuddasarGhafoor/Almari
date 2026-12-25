@@ -28,6 +28,7 @@ import { ColorPicker, PaintedIcon } from "@/components/vault/colors";
 import { LinkBox } from "@/components/vault/link-box";
 import { noteActions } from "@/components/vault/note-actions";
 import { PlaceMenu } from "@/components/vault/place-menu";
+import { useMoveSpace } from "@/components/vault/private-door";
 import { FormatBar, useNoteTextEditor } from "@/components/vault/rich-text";
 import { closeNote } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
@@ -126,6 +127,7 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
   };
 
   const actions = noteActions([draft], commit);
+  const moveSpace = useMoveSpace();
   const inTrash = draft.trashedAt !== null;
   const links = noteLinks(draft);
   const category = categoryOf(data, draft);
@@ -354,6 +356,21 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
                 onClick={() => finish(actions.trash)}
               >
                 <Trash2 />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                aria-label={moveSpace.label}
+                title={moveSpace.label}
+                disabled={isEmptyNote(draft)}
+                onClick={() => {
+                  // Saved here first: the PIN screen can still be closed.
+                  flush();
+                  closeNote();
+                  moveSpace.run([draft]);
+                }}
+              >
+                <moveSpace.Icon />
               </Button>
               <div className="ml-auto flex items-center gap-1">
                 <Button variant="ghost" size="lg" onClick={actions.copy} disabled={isEmptyNote(draft)}>

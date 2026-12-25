@@ -1,14 +1,10 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { Copy, Download } from "lucide-react";
 import { toast } from "sonner";
 import { BackButton, EntryScreen } from "@/components/entry-screen";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { SignOutDialog } from "@/components/vault/account-dialogs";
+import { Footer, Intro, RecoverForm, SaveRecoveryKey, TextButton, UnlockForm } from "@/components/vault/entry-parts";
 import {
   DigitsInput,
   EmailField,
@@ -22,24 +18,27 @@ import {
   useForm,
   useWork,
 } from "@/components/vault/form";
-import { NewPin } from "@/components/vault/new-pin";
 import { NotesApp } from "@/components/vault/notes-app";
+import { PrivateDoor } from "@/components/vault/private-door";
 import { useVaultActions, useVaultState } from "@/components/vault/vault-provider";
 import { appName, NEW_ACCOUNT } from "@/lib/site";
-import { PIN_LENGTH } from "@/lib/vault/crypto";
 
-/** Decides what to show: sign in, unlock, the steps after signing in, or the notes. */
+/** Decides what to show: sign in, the password, the new recovery key, or the notes. */
 export function VaultGate() {
   const state = useVaultState();
+  const { recoveryKeySaved } = useVaultActions();
 
   if (state.status === "loading") return null;
-  if (state.status === "open" && !state.setup) {
+  if (state.status === "open" && !state.recoveryKey) {
     return (
-      // For useSearchParams. Only around the notes: around this whole component, React would load
-      // it later than the provider and find a different screen than the server sent.
-      <Suspense fallback={null}>
-        <NotesApp />
-      </Suspense>
+      <PrivateDoor>
+        {/* For useSearchParams. Only around the notes: around this whole component, React would load
+            it later than the provider and find a different screen than the server sent. */}
+        <Suspense fallback={null}>
+          {/* A new app for each space, so nothing from one stays in the other: search, selection, dialogs. */}
+          <NotesApp key={state.private ? "private" : "normal"} />
+        </Suspense>
+      </PrivateDoor>
     );
   }
 
@@ -52,35 +51,8 @@ export function VaultGate() {
       )}
       {state.status === "signed-out" && <SignedOutScreen />}
       {state.status === "locked" && <LockedScreen key={state.account.userId} />}
-      {state.status === "open" && state.setup?.recoveryKey && <SaveRecoveryKey recoveryKey={state.setup.recoveryKey} />}
-      {state.status === "open" && state.setup && !state.setup.recoveryKey && <OfferPin raw={state.setup.raw} />}
+      {state.status === "open" && state.recoveryKey && <SaveRecoveryKey recoveryKey={state.recoveryKey} onSaved={recoveryKeySaved} />}
     </EntryScreen>
-  );
-}
-
-function Intro({ title, children }: { title: string; children?: React.ReactNode }) {
-  return (
-    <div className="space-y-2 text-center not-last:mb-6">
-      <h1 className="text-2xl font-semibold tracking-tight text-balance">{title}</h1>
-      {children && <p className="text-sm text-pretty text-muted-foreground">{children}</p>}
-    </div>
-  );
-}
-
-/** A quiet second choice below the main button */
-const TextButton = (props: React.ComponentProps<typeof Button>) => (
-  <Button type="button" variant="ghost" size="lg" className="w-full font-normal text-muted-foreground" {...props} />
-);
-
-/** The last line, below a rule: a few words and one thing to do */
-function Footer({ text, action, onClick }: { text: string; action: string; onClick: () => void }) {
-  return (
-    <div className="mt-4 flex items-center justify-center gap-0.5 border-t pt-4 text-sm">
-      <p className="min-w-0 truncate text-muted-foreground">{text}</p>
-      <Button variant="ghost" size="lg" onClick={onClick} className="px-2">
-        {action}
-      </Button>
-    </div>
   );
 }
 
@@ -190,194 +162,24 @@ function EmailCode({ email, password, onBack }: { email: string; password: strin
   );
 }
 
-function RecoverForm({ email, onBack }: { email?: string; onBack: () => void }) {
-  const { recover } = useVaultActions();
-  const { busy, error, onSubmit } = useForm(async (form) => {
-    await recover(readEmail(form), readText(form, "recovery-key"), readNewPassword(form));
-    toast.success("New password saved");
-  }, "That recovery key isn't right. Check it and try again.");
-  return (
-    <>
-      <BackButton onClick={onBack} />
-      <Intro title="Use your recovery key">
-        Enter the key you saved when you made your account, then choose a new password. Your other devices are signed out.
-      </Intro>
-      <form onSubmit={onSubmit} className="space-y-4">
-        <EmailField fixed={email} />
-        <div className="space-y-2">
-          <Label htmlFor="recovery-key">Recovery key</Label>
-          <Input
-            id="recovery-key"
-            name="recovery-key"
-            className="h-11 font-mono"
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            required
-          />
-        </div>
-        <NewPasswordFields />
-        <FormMessage error={error} />
-        <SubmitButton busy={busy}>Save password and sign in</SubmitButton>
-      </form>
-    </>
-  );
-}
-
-/** This device has an account: open it with the PIN or the password. */
+/** The account is on this device, but the device isn't signed in anymore. */
 function LockedScreen() {
   const state = useVaultState();
-  const [screen, setScreen] = useState<"unlock" | "password" | "recover">("unlock");
+  const { unlock } = useVaultActions();
+  const [recovering, setRecovering] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   if (state.status !== "locked") return null;
   const { account, notice } = state;
 
-  if (screen === "recover") return <RecoverForm email={account.email} onBack={() => setScreen("password")} />;
+  if (recovering) return <RecoverForm email={account.email} onBack={() => setRecovering(false)} />;
   return (
     <>
-      <BackButton onClick={account.pin && screen === "password" ? () => setScreen("unlock") : undefined} />
-      {account.pin && screen === "unlock" ? (
-        <PinForm onPassword={() => setScreen("password")} />
-      ) : (
-        <UnlockForm notice={notice} onForgot={() => setScreen("recover")} />
-      )}
+      <BackButton />
+      <UnlockForm title="Welcome back" text={notice ?? "Enter your password once. After that, your notes open right away on this device."} onPassword={unlock}>
+        <TextButton onClick={() => setRecovering(true)}>Forgot your password?</TextButton>
+      </UnlockForm>
       <Footer text={account.email} action="Sign out" onClick={() => setSigningOut(true)} />
       {signingOut && <SignOutDialog onClose={() => setSigningOut(false)} />}
-    </>
-  );
-}
-
-function PinForm({ onPassword }: { onPassword: () => void }) {
-  const { unlockPin } = useVaultActions();
-  const [pin, setPin] = useState("");
-  const { busy, error, run, setError } = useWork();
-
-  const check = (value: string) =>
-    run(async () => {
-      const problem = await unlockPin(value);
-      setPin("");
-      if (problem) setTimeout(() => setError(problem));
-    });
-
-  return (
-    <>
-      <Intro title="Welcome back">Enter your PIN</Intro>
-      <div className="space-y-4">
-        <DigitsInput
-          length={PIN_LENGTH}
-          label="PIN"
-          masked
-          value={pin}
-          onChange={(value) => {
-            setPin(value);
-            if (value) setError(null);
-          }}
-          onDone={check}
-          disabled={busy}
-        />
-        {/* Keeps its line free, so nothing moves after a wrong PIN. */}
-        <div className="-my-2 min-h-5">
-          <FormMessage error={error} />
-        </div>
-        <TextButton onClick={onPassword}>Use your password</TextButton>
-      </div>
-    </>
-  );
-}
-
-function UnlockForm({ notice, onForgot }: { notice?: string; onForgot: () => void }) {
-  const { unlock } = useVaultActions();
-  const { busy, error, onSubmit } = useForm((form) => unlock(readText(form, "password")));
-  return (
-    <>
-      <Intro title="Welcome back">{notice ?? "Enter your password"}</Intro>
-      <form onSubmit={onSubmit} className="space-y-4">
-        <PasswordField autoFocus />
-        <FormMessage error={error} />
-        <SubmitButton busy={busy}>Unlock</SubmitButton>
-        <TextButton onClick={onForgot}>Forgot your password?</TextButton>
-      </form>
-    </>
-  );
-}
-
-function OfferPin({ raw }: { raw: Uint8Array<ArrayBuffer> }) {
-  const { setPin, finishSetup } = useVaultActions();
-  return (
-    <>
-      <Intro title="Open faster with a PIN">
-        Only for this device. After five wrong tries it stops working and {appName} asks for your password.
-      </Intro>
-      <div className="space-y-4">
-        <NewPin
-          onSave={async (pin) => {
-            await setPin({ raw }, pin);
-            finishSetup();
-            toast.success("PIN saved");
-          }}
-        />
-        <TextButton onClick={finishSetup}>Not now</TextButton>
-      </div>
-    </>
-  );
-}
-
-function SaveRecoveryKey({ recoveryKey }: { recoveryKey: string }) {
-  const { recoveryKeySaved } = useVaultActions();
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const copy = () =>
-    navigator.clipboard.writeText(recoveryKey).then(
-      () => toast.success("Recovery key copied"),
-      () => toast.error("Couldn't copy. Select the key and copy it yourself."),
-    );
-
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([`${appName} recovery key\n\n${recoveryKey}\n`], { type: "text/plain" }));
-    const link = Object.assign(document.createElement("a"), { href: url, download: `${appName.toLowerCase()}-recovery-key.txt` });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
-  return (
-    <>
-      <Intro title="Save your recovery key">
-        This is the only way back in if you forget your password. Without both, your notes are gone for good.
-      </Intro>
-      <div className="space-y-4">
-        <p data-testid="recovery-key" className="grid grid-cols-4 gap-x-2 gap-y-3 rounded-xl border bg-card px-3 py-5 text-center font-mono text-lg sm:bg-background">
-          {recoveryKey.split("-").map((group, index) => (
-            <span key={index}>{group}</span>
-          ))}
-        </p>
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="outline" size="lg" onClick={copy}>
-            <Copy /> Copy
-          </Button>
-          <Button variant="outline" size="lg" onClick={download}>
-            <Download /> Download
-          </Button>
-        </div>
-        <Label className="flex items-start gap-3 leading-snug font-normal">
-          <Checkbox
-            checked={saved}
-            onCheckedChange={(checked) => {
-              setSaved(checked);
-              setError(null);
-            }}
-          />
-          I saved it somewhere safe, such as a password manager or on paper.
-        </Label>
-        <FormMessage error={error} />
-        <Button
-          size="lg"
-          className="h-11 w-full"
-          onClick={() => (saved ? recoveryKeySaved() : setError("Save the key first, then tick the box."))}
-        >
-          Continue
-        </Button>
-      </div>
     </>
   );
 }

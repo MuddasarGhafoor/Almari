@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, ChevronLeft, ChevronRight, CircleUser, Folder, Layers, Lock, Menu, Moon, NotebookText, Plus, Sun, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, ChevronLeft, ChevronRight, CircleUser, Folder, Layers, Menu, Moon, NotebookText, Plus, Sun, Trash2, type LucideIcon } from "lucide-react";
 import { useTheme } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,8 +13,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAccountMenu } from "@/components/vault/account-menu";
 import { PAGE_COLORS, PaintedIcon } from "@/components/vault/colors";
+import { usePrivateLock } from "@/components/vault/private-door";
 import { goTo, viewKey } from "@/components/vault/use-place";
-import { useVault, useVaultActions } from "@/components/vault/vault-provider";
+import { useVault } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
 import { pageOf, type View } from "@/lib/vault/model";
 
@@ -75,7 +76,7 @@ export function PhoneBar({ view, add, onGo }: { view: View; add: { label: string
 
 /** Everything you need less often. The account has its own page inside the menu. */
 function PhoneMenu({ page, go }: { page: View["name"]; go: (view: View) => void }) {
-  const { lockNow } = useVaultActions();
+  const lock = usePrivateLock();
   const { theme, toggle } = useTheme();
   const account = useAccountMenu();
   const [open, setOpen] = useState(false);
@@ -115,8 +116,8 @@ function PhoneMenu({ page, go }: { page: View["name"]; go: (view: View) => void 
               <DropdownMenuItem onClick={toggle}>
                 {theme === "dark" ? <Sun /> : <Moon />} {theme === "dark" ? "Light mode" : "Dark mode"}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={lockNow}>
-                <Lock /> Lock
+              <DropdownMenuItem onClick={lock.run}>
+                <lock.Icon /> {lock.label}
               </DropdownMenuItem>
               <DropdownMenuItem closeOnClick={false} onClick={() => setInAccount(true)}>
                 <CircleUser /> Account <ChevronRight className="ml-auto text-muted-foreground" />

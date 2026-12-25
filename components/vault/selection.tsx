@@ -8,6 +8,7 @@ import { autoScroll, ignoreNextClick } from "@/components/vault/auto-scroll";
 import { ColorPicker } from "@/components/vault/colors";
 import { noteActions } from "@/components/vault/note-actions";
 import { PlaceMenu } from "@/components/vault/place-menu";
+import { useMoveSpace } from "@/components/vault/private-door";
 import { useVault } from "@/components/vault/vault-provider";
 import type { Note } from "@/lib/vault/model";
 
@@ -131,6 +132,7 @@ export function SelectionBar({
 }) {
   const { commit } = useVault();
   const actions = noteActions(notes, commit);
+  const moveSpace = useMoveSpace();
   const then = (action: () => void) => () => {
     action();
     onClear();
@@ -145,7 +147,8 @@ export function SelectionBar({
         <X />
       </Button>
       <p role="status" className="mr-auto truncate pl-1 text-sm font-medium">
-        {notes.length} selected
+        {notes.length}
+        <span className="max-sm:sr-only"> selected</span>
       </p>
       {inTrash ? (
         <>
@@ -185,6 +188,9 @@ export function SelectionBar({
             title={archived ? "Take out of archive" : "Archive"}
           >
             {archived ? <ArchiveRestore /> : <Archive />}
+          </Button>
+          <Button variant="ghost" size="icon-lg" onClick={then(() => moveSpace.run(notes))} aria-label={moveSpace.label} title={moveSpace.label}>
+            <moveSpace.Icon />
           </Button>
           <Button variant="ghost" size="icon-lg" onClick={then(actions.trash)} aria-label="Move to trash" title="Move to trash">
             <Trash2 />

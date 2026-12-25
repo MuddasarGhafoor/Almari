@@ -18,9 +18,44 @@ function viewParams(view: View): URLSearchParams {
   return new URLSearchParams(view.name === "all" ? {} : { view: view.name });
 }
 
+/**
+ * In the address while the private notes are open, so Back can leave them. It opens nothing by
+ * itself: after a reload the private notes are locked and it is ignored.
+ */
+const PRIVATE = "private";
+const inPrivate = () => new URLSearchParams(window.location.search).has(PRIVATE);
+
+/** "" for the first page */
+function address(params: URLSearchParams): string {
+  if (inPrivate()) params.set(PRIVATE, "");
+  return params.size > 0 ? `?${params}` : "";
+}
+
 // `null` lets Next.js notice the change (useSearchParams updates).
-const push = (params: URLSearchParams) =>
-  window.history.pushState(null, "", params.size > 0 ? `?${params}` : window.location.pathname);
+const push = (params: URLSearchParams) => window.history.pushState(null, "", address(params) || window.location.pathname);
+
+/** The private notes start on their first page. */
+export function enterPrivate() {
+  window.history.pushState(null, "", `?${PRIVATE}=`);
+  window.scrollTo(0, 0);
+}
+
+/** Back to the normal notes, on their first page. After the Back button, the address is right already. */
+export function leavePrivate() {
+  if (inPrivate()) window.history.replaceState(null, "", window.location.pathname);
+  window.scrollTo(0, 0);
+}
+
+/** Back can leave the private notes, which locks them. Nothing but the PIN or password opens them again. */
+export function watchPrivateAddress(isOpen: boolean, onLeave: () => void) {
+  const check = () => {
+    if (isOpen && !inPrivate()) onLeave();
+    if (!isOpen && inPrivate()) leavePrivate();
+  };
+  if (!isOpen) check();
+  window.addEventListener("popstate", check);
+  return () => window.removeEventListener("popstate", check);
+}
 
 /** The last step inside the app, so the back arrow can undo it instead of adding another one. */
 let lastStep: { from: string; to: string } | null = null;
@@ -33,8 +68,7 @@ export function goTo(view: View) {
 
 /** The back arrow: one level up. */
 export function goUp(parent: View) {
-  const params = viewParams(parent);
-  const target = params.size > 0 ? `?${params}` : "";
+  const target = address(viewParams(parent));
   if (lastStep?.to === window.location.search && lastStep.from === target) {
     lastStep = null;
     window.history.back();

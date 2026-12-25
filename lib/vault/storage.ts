@@ -1,4 +1,4 @@
-import type { PinLock, VaultLock } from "./crypto";
+import type { SealedPin, VaultLock } from "./crypto";
 import type { LocalRecord, RecordStore } from "./sync";
 
 /**
@@ -6,8 +6,12 @@ import type { LocalRecord, RecordStore } from "./sync";
  * this copy and works without a connection. Only locked text comes in here.
  */
 
-/** The account that is signed in on this device. `pin` is there when it has one here. */
-export type Account = { userId: string; email: string; lock: VaultLock; pin?: PinLock };
+/**
+ * The account that is signed in on this device. `key` is the vault key, which opens the normal
+ * notes. The browser can use it but not read it out, and it goes away when the device is signed
+ * out. The private key is never stored.
+ */
+export type Account = { userId: string; email: string; lock: VaultLock; pin: SealedPin | null; key?: CryptoKey };
 
 // Not the app's name: renaming the app must not lose anything.
 const DATABASE = "vault-account";

@@ -10,6 +10,11 @@ import { KDF, type KdfSettings } from "./kdf.ts";
  *   recovery key ───────────────────HKDF──► wrapping key ─┘
  *   vault key (random) ──AES-256-GCM──► every folder, category and note
  *
+ * Private notes have a second random key, the private key. It is locked with the password and the
+ * recovery key in the same way, and with the PIN. The vault key stays on a signed-in device, so
+ * the normal notes open right away; the private key never does, so nobody can read the private
+ * notes there without the PIN or the password. Neither key says anything about the other.
+ *
  * The server needs to know that it's really you. For that, HKDF makes a second, separate key from
  * the password (`authKey`) and from the recovery key (`recoveryProof`). Those are sent; the
  * password, recovery key and wrapping keys can't be worked out from them.
@@ -30,11 +35,13 @@ export type VaultLock = {
   byPassword: string;
   /** The vault key, locked with the recovery key */
   byRecovery: string;
+  /** The private key, locked in the same two ways. Accounts from before private notes don't have it yet. */
+  private?: { byPassword: string; byRecovery: string };
 };
 
 export type Secret = { password: string } | { recoveryKey: string } | { wrappingKey: CryptoKey };
 
-/** An unlocked vault. `raw` is only for setting up a PIN: don't keep it longer than needed. */
+/** An unlocked key. `raw` is only for locking it again (a PIN, a new password): don't keep it longer than needed. */
 export type VaultKey = { key: CryptoKey; raw: Bytes };
 
 /** Wrong password or recovery key (or the stored data was changed). */
@@ -66,21 +73,25 @@ function fromBase64Url(value: string): Bytes {
 // --- Locking and unlocking bytes ------------------------------------------------------------
 
 const PREFIX = "v1.";
+/** Folders, categories and notes of the private space, so a device knows them without the key */
+const PRIVATE_PREFIX = "p1.";
 const IV_LENGTH = 12;
 
+export const isPrivate = (sealed: string) => sealed.startsWith(PRIVATE_PREFIX);
+
 /** `context` says what the data is. Unlocking with another context fails, so data can't be swapped. */
-async function seal(key: CryptoKey, data: Bytes, context: string): Promise<string> {
+async function seal(key: CryptoKey, data: Bytes, context: string, prefix = PREFIX): Promise<string> {
   const iv = randomBytes(IV_LENGTH);
   const locked = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: text(context) }, key, data);
   const out = new Uint8Array(IV_LENGTH + locked.byteLength);
   out.set(iv);
   out.set(new Uint8Array(locked), IV_LENGTH);
-  return PREFIX + toBase64Url(out);
+  return prefix + toBase64Url(out);
 }
 
 async function open(key: CryptoKey, sealed: string, context: string): Promise<Bytes> {
-  if (!sealed.startsWith(PREFIX)) throw new Error("Unknown format.");
-  const bytes = fromBase64Url(sealed.slice(PREFIX.length));
+  if (!sealed.startsWith(PREFIX) && !isPrivate(sealed)) throw new Error("Unknown format.");
+  const bytes = fromBase64Url(sealed.slice(sealed.indexOf(".") + 1));
   const data = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: bytes.slice(0, IV_LENGTH), additionalData: text(context) },
     key,
@@ -194,7 +205,9 @@ export const recoveryProof = (recoveryKey: string) => deriveProof(parseRecoveryK
 
 const BY_PASSWORD = "vault/v1/key/password";
 const BY_RECOVERY = "vault/v1/key/recovery";
-const BY_PIN = "vault/v1/key/pin";
+const PRIVATE_BY_PASSWORD = "vault/v1/private/key/password";
+const PRIVATE_BY_RECOVERY = "vault/v1/private/key/recovery";
+const PRIVATE_BY_PIN = "vault/v1/private/key/pin";
 
 const vaultKey = async (raw: Bytes): Promise<VaultKey> => ({ raw, key: await importAesKey(raw) });
 
@@ -208,72 +221,147 @@ async function openVaultKey(wrappingKey: CryptoKey, sealed: string, context: str
   return vaultKey(raw);
 }
 
+/** The slow part is done once, also when both keys are opened. */
+const prepare = async (lock: VaultLock, secret: Secret) =>
+  "password" in secret ? { wrappingKey: (await passwordKeys(secret.password, lock)).wrappingKey } : secret;
+
 /** Throws WrongSecretError when the password or recovery key is wrong. */
 export async function unlockVault(lock: VaultLock, secret: Secret): Promise<VaultKey> {
-  if ("recoveryKey" in secret) return openVaultKey(await recoveryWrappingKey(secret.recoveryKey), lock.byRecovery, BY_RECOVERY);
-  const wrappingKey = "password" in secret ? (await passwordKeys(secret.password, lock)).wrappingKey : secret.wrappingKey;
-  return openVaultKey(wrappingKey, lock.byPassword, BY_PASSWORD);
+  const ready = await prepare(lock, secret);
+  if ("recoveryKey" in ready) return openVaultKey(await recoveryWrappingKey(ready.recoveryKey), lock.byRecovery, BY_RECOVERY);
+  return openVaultKey(ready.wrappingKey, lock.byPassword, BY_PASSWORD);
 }
 
-async function lockWithPassword(raw: Bytes, password: string) {
-  if (password.length < MIN_PASSWORD_LENGTH) throw new Error("The password is too short.");
-  const settings = { kdf: KDF, salt: toBase64Url(randomBytes(16)) };
-  const { wrappingKey, authKey } = await passwordKeys(password, settings);
-  return { authKey, part: { ...settings, byPassword: await seal(wrappingKey, raw, BY_PASSWORD) } };
+/** The key of the private notes. Throws WrongSecretError when the password or recovery key is wrong. */
+export async function unlockPrivate(lock: VaultLock, secret: Secret): Promise<VaultKey> {
+  if (!lock.private) throw new Error("There is no private key yet.");
+  const ready = await prepare(lock, secret);
+  if ("recoveryKey" in ready) {
+    return openVaultKey(await recoveryWrappingKey(ready.recoveryKey), lock.private.byRecovery, PRIVATE_BY_RECOVERY);
+  }
+  return openVaultKey(ready.wrappingKey, lock.private.byPassword, PRIVATE_BY_PASSWORD);
+}
+
+async function newRecoveryKey(vaultRaw: Bytes, privateRaw: Bytes) {
+  const recoveryKey = formatRecoveryKey(randomBytes(RECOVERY_BYTES));
+  const wrappingKey = await recoveryWrappingKey(recoveryKey);
+  return {
+    recoveryKey,
+    recoveryProof: await recoveryProof(recoveryKey),
+    byRecovery: await seal(wrappingKey, vaultRaw, BY_RECOVERY),
+    privateByRecovery: await seal(wrappingKey, privateRaw, PRIVATE_BY_RECOVERY),
+  };
 }
 
 /** Makes a new vault. Show `recoveryKey` once and never store it. */
 export async function createVault(password: string) {
   const vault = await vaultKey(randomBytes(32));
-  const recoveryKey = formatRecoveryKey(randomBytes(RECOVERY_BYTES));
-  const { authKey, part } = await lockWithPassword(vault.raw, password);
-  const byRecovery = await seal(await recoveryWrappingKey(recoveryKey), vault.raw, BY_RECOVERY);
-  const lock: VaultLock = { version: 1, ...part, byRecovery };
-  return { ...vault, lock, authKey, recoveryKey, recoveryProof: await recoveryProof(recoveryKey) };
+  const privateRaw = randomBytes(32);
+  const { recoveryKey, recoveryProof: proof, byRecovery, privateByRecovery } = await newRecoveryKey(vault.raw, privateRaw);
+  const { settings, wrappingKey, authKey } = await newPasswordKeys(password);
+  const lock: VaultLock = {
+    version: 1,
+    ...settings,
+    byPassword: await seal(wrappingKey, vault.raw, BY_PASSWORD),
+    byRecovery,
+    private: { byPassword: await seal(wrappingKey, privateRaw, PRIVATE_BY_PASSWORD), byRecovery: privateByRecovery },
+  };
+  return { ...vault, lock, authKey, recoveryKey, recoveryProof: proof };
 }
 
-/** Sets a new password with the old one or the recovery key. The notes and recovery key stay as they are. */
-export async function changePassword(lock: VaultLock, secret: Secret, newPassword: string) {
+/**
+ * For accounts from before private notes: adds the private key. The recovery key has to open it
+ * too, and nobody has that at hand, so a new recovery key replaces the old one.
+ */
+export async function addPrivate(lock: VaultLock, secret: { wrappingKey: CryptoKey }) {
   const vault = await unlockVault(lock, secret);
-  const { authKey, part } = await lockWithPassword(vault.raw, newPassword);
-  return { ...vault, authKey, lock: { ...lock, ...part } as VaultLock };
+  const key = await vaultKey(randomBytes(32));
+  const { recoveryKey, recoveryProof: proof, byRecovery, privateByRecovery } = await newRecoveryKey(vault.raw, key.raw);
+  const byPassword = await seal(secret.wrappingKey, key.raw, PRIVATE_BY_PASSWORD);
+  const next: VaultLock = { ...lock, byRecovery, private: { byPassword, byRecovery: privateByRecovery } };
+  return { key, lock: next, recoveryKey, recoveryProof: proof };
+}
+
+async function newPasswordKeys(password: string) {
+  if (password.length < MIN_PASSWORD_LENGTH) throw new Error("The password is too short.");
+  const settings = { kdf: KDF, salt: toBase64Url(randomBytes(16)) };
+  return { settings, ...(await passwordKeys(password, settings)) };
+}
+
+/** Sets a new password with the old one or the recovery key. The notes, PIN and recovery key stay as they are. */
+export async function changePassword(lock: VaultLock, secret: Secret, newPassword: string) {
+  const ready = await prepare(lock, secret);
+  const vault = await unlockVault(lock, ready);
+  const hidden = lock.private && (await unlockPrivate(lock, ready));
+  const { settings, wrappingKey, authKey } = await newPasswordKeys(newPassword);
+  const next: VaultLock = { ...lock, ...settings, byPassword: await seal(wrappingKey, vault.raw, BY_PASSWORD) };
+  if (lock.private && hidden) next.private = { ...lock.private, byPassword: await seal(wrappingKey, hidden.raw, PRIVATE_BY_PASSWORD) };
+  return { ...vault, authKey, lock: next };
 }
 
 // --- PIN ------------------------------------------------------------------------------------
 
 /**
- * Kept on the device. Can't be opened with the PIN alone: that needs `secret`, which the server
- * only gives after the right PIN, five tries at most (lib/server/pin.ts).
+ * The PIN opens the private notes, on every device of the account. Can't be opened with the PIN
+ * alone: that needs `secret`, which the server only gives after the right PIN, five tries at most
+ * (lib/server/pin.ts).
  */
-export type PinLock = { half: string; byPin: string };
+type PinLock = { half: string; byPin: string };
+
+/**
+ * How it is stored: locked with the vault key, so the server, which has the other half, can't use
+ * it. `id` is new for every PIN.
+ */
+export type SealedPin = { id: string; sealed: string };
 
 export const PIN_LENGTH = 4;
 
-/** The device's random half is mixed in, so the server can't find out the PIN by trying them all. */
-export const pinProof = (half: string, pin: string) => deriveProof(fromBase64Url(half), `vault/v1/auth/pin/${pin}`);
+const pinContext = (id: string) => `vault/v1/private/pin/${id}`;
+const readPin = async (key: CryptoKey, { id, sealed }: SealedPin): Promise<PinLock> =>
+  JSON.parse(decoder.decode(await open(key, sealed, pinContext(id))));
+
+/** The random half is mixed in, so the server can't find out the PIN by trying them all. */
+const proofOf = (half: string, pin: string) => deriveProof(fromBase64Url(half), `vault/v1/auth/pin/${pin}`);
+
+/** Proves to the server that the right PIN was typed. */
+export const pinProof = async (key: CryptoKey, lock: SealedPin, pin: string) => proofOf((await readPin(key, lock)).half, pin);
 
 const pinWrappingKey = (half: string, secret: string) =>
   deriveWrappingKey(fromBase64Url(secret), "vault/v1/wrap/pin", fromBase64Url(half));
 
-export async function createPin(raw: Bytes, pin: string): Promise<{ lock: PinLock; proof: string; secret: string }> {
+/** `key` is the vault key, `raw` the private key. */
+export async function createPin(
+  key: CryptoKey,
+  raw: Bytes,
+  pin: string,
+): Promise<{ lock: SealedPin; proof: string; secret: string }> {
   if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) throw new Error("Not a PIN.");
   const half = toBase64Url(randomBytes(32));
   const secret = toBase64Url(randomBytes(32));
-  const byPin = await seal(await pinWrappingKey(half, secret), raw, BY_PIN);
-  return { lock: { half, byPin }, proof: await pinProof(half, pin), secret };
+  const byPin = await seal(await pinWrappingKey(half, secret), raw, PRIVATE_BY_PIN);
+  const id = crypto.randomUUID();
+  const lock: PinLock = { half, byPin };
+  const sealed = await seal(key, text(JSON.stringify(lock)), pinContext(id));
+  return { lock: { id, sealed }, proof: await proofOf(half, pin), secret };
 }
 
-export const unlockWithPin = async ({ half, byPin }: PinLock, secret: string) =>
-  openVaultKey(await pinWrappingKey(half, secret), byPin, BY_PIN);
+/** The private key. */
+export async function unlockWithPin(key: CryptoKey, lock: SealedPin, secret: string): Promise<VaultKey> {
+  const { half, byPin } = await readPin(key, lock);
+  return openVaultKey(await pinWrappingKey(half, secret), byPin, PRIVATE_BY_PIN);
+}
 
 // --- Folders, categories and notes ----------------------------------------------------------
 
-const recordContext = (id: string) => `vault/v1/record/${id}`;
+/** `private` is null while the private notes are locked. */
+export type SpaceKeys = { normal: CryptoKey; private: CryptoKey | null };
 
-export async function lockRecord(key: CryptoKey, id: string, data: unknown): Promise<string> {
-  return seal(key, text(JSON.stringify(data)), recordContext(id));
+const recordContext = (id: string, inPrivate: boolean) => `vault/v1/${inPrivate ? "private/" : ""}record/${id}`;
+
+export async function lockRecord(key: CryptoKey, id: string, data: unknown, inPrivate = false): Promise<string> {
+  return seal(key, text(JSON.stringify(data)), recordContext(id, inPrivate), inPrivate ? PRIVATE_PREFIX : PREFIX);
 }
 
 export async function unlockRecord<T>(key: CryptoKey, id: string, sealed: string): Promise<T> {
-  return JSON.parse(decoder.decode(await open(key, sealed, recordContext(id)))) as T;
+  return JSON.parse(decoder.decode(await open(key, sealed, recordContext(id, isPrivate(sealed))))) as T;
 }

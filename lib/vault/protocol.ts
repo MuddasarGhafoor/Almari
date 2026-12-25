@@ -16,13 +16,17 @@ export const MAX_PUSH_BYTES = 1_500_000;
 export const MAX_VAULT_BYTES = 20_000_000;
 
 const sealed = z.string().regex(/^v1\.[A-Za-z0-9_-]+$/);
+/** p1 = from the private notes */
+const sealedRecord = z.string().regex(/^[vp]1\.[A-Za-z0-9_-]+$/);
 const lock = z.object({
   version: z.literal(1),
   kdf: z.object({ memory: z.int(), iterations: z.int(), parallelism: z.int() }),
   salt: base64url.max(64),
   byPassword: sealed.max(200),
   byRecovery: sealed.max(200),
+  private: z.object({ byPassword: sealed.max(200), byRecovery: sealed.max(200) }).optional(),
 });
+const pin = z.object({ id: z.uuid(), sealed: sealed.max(600) });
 
 export const requests = {
   "send-code": z.object({ email }),
@@ -34,15 +38,17 @@ export const requests = {
   "recover-finish": z.object({ email, recoveryProof: key, authKey: key, lock }),
   "change-password": z.object({ authKey: key, newAuthKey: key, lock }),
   "delete-account": z.object({ authKey: key }),
-  "set-pin": z.object({ proof: key, secret: key }),
-  "check-pin": z.object({ proof: key }),
-  "remove-pin": z.object({}),
+  /** For accounts from before private notes: the private key and a new recovery key. */
+  "add-private": z.object({ authKey: key, recoveryProof: key, lock: lock.required({ private: true }) }),
+  account: z.object({}),
+  "set-pin": pin.extend({ proof: key, secret: key }),
+  "check-pin": z.object({ id: z.uuid(), proof: key }),
   /** The only request with something readable from a note in it: a link, sent when someone asks for its title. */
   "link-info": z.object({ url: z.url({ protocol: /^https?$/ }).max(4000) }),
   sync: z.object({
     since: z.int().min(0),
     changes: z
-      .array(z.object({ id: z.uuid(), sealed: sealed.max(MAX_SEALED).nullable(), base: z.int().min(0) }))
+      .array(z.object({ id: z.uuid(), sealed: sealedRecord.max(MAX_SEALED).nullable(), base: z.int().min(0) }))
       .max(MAX_PUSH_COUNT)
       .refine((changes) => new Set(changes.map((change) => change.id)).size === changes.length),
   }),
@@ -52,7 +58,9 @@ export type Action = keyof typeof requests;
 export type RequestOf<A extends Action> = z.infer<(typeof requests)[A]>;
 export type Lock = z.infer<typeof lock>;
 
-export type SignedIn = { userId: string; email: string; lock: Lock };
+type Pin = z.infer<typeof pin>;
+
+export type SignedIn = { userId: string; email: string; lock: Lock; pin: Pin | null };
 export type SyncReply = {
   /** Changes that were saved, with their new revision. The others were made to an older version. */
   accepted: { id: string; revision: number }[];
@@ -74,10 +82,14 @@ export type Replies = {
   "recover-finish": SignedIn;
   "change-password": null;
   "delete-account": null;
+  "add-private": null;
+  account: { lock: Lock; pin: Pin | null };
   "set-pin": null;
-  /** Wrong PIN: `secret` is null. No tries left: the PIN is gone and the password is needed. */
-  "check-pin": { secret: string | null; triesLeft: number };
-  "remove-pin": null;
+  /**
+   * Wrong PIN: `secret` is null. `pin` is the one there is now: another id = it was changed on
+   * another device, null = no tries left or no PIN, so the password is needed.
+   */
+  "check-pin": { secret: string | null; triesLeft: number; pin: Pin | null };
   "link-info": { title: string };
   sync: SyncReply;
 };

@@ -5,9 +5,11 @@ import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useAutoLock } from "@/components/vault/auto-lock";
 import { FormMessage, NewPasswordFields, PasswordField, readNewPassword, readText, useForm, useWork } from "@/components/vault/form";
 import { NewPin } from "@/components/vault/new-pin";
 import { useVaultActions } from "@/components/vault/vault-provider";
+import type { VaultKey } from "@/lib/vault/crypto";
 
 type DialogProps = { onClose: () => void };
 
@@ -44,29 +46,31 @@ function Buttons({ busy, action, destructive, onClose, onClick }: DialogProps & 
   );
 }
 
-/** The password first (it's needed to lock the notes with the PIN), then the PIN. */
+/** The password first (it's needed to lock the private notes with the new PIN), then the PIN. */
 export function PinDialog({ onClose }: DialogProps) {
-  const { checkPassword, setPin } = useVaultActions();
-  const [raw, setRaw] = useState<Uint8Array<ArrayBuffer> | null>(null);
-  const { busy, error, onSubmit } = useForm(async (form) => setRaw(await checkPassword(readText(form, "password"))));
+  const { privateByPassword, setPin } = useVaultActions();
+  const [key, setKey] = useState<VaultKey | null>(null);
+  const { busy, error, onSubmit } = useForm(async (form) => setKey((await privateByPassword(readText(form, "password"))).key));
+  // With the password typed, nobody else may choose the PIN.
+  useAutoLock(true, onClose);
 
   return (
     <AccountDialog
-      title="Set a PIN"
-      text="Opens your notes on this device. After five wrong tries it stops working and your password is needed."
+      title="Change PIN"
+      text="It opens your private notes on all your devices. After five wrong tries, your password is needed."
       onClose={onClose}
     >
-      {raw ? (
+      {key ? (
         <NewPin
           onSave={async (pin) => {
-            await setPin({ raw }, pin);
+            await setPin(key, pin);
             toast.success("PIN saved");
             onClose();
           }}
         />
       ) : (
         <form onSubmit={onSubmit} className="grid gap-4">
-          <PasswordField label="Your password" autoFocus />
+          <PasswordField label="Your password" autoFocus noAutofill />
           <FormMessage error={error} />
           <Buttons busy={busy} action="Next" onClose={onClose} />
         </form>
@@ -83,29 +87,12 @@ export function PasswordDialog({ onClose }: DialogProps) {
     onClose();
   }, "Your current password isn't right.");
   return (
-    <AccountDialog title="Change password" text="Your other devices are signed out. Your recovery key stays the same." onClose={onClose}>
+    <AccountDialog title="Change password" text="Your other devices are signed out. Your PIN and recovery key stay the same." onClose={onClose}>
       <form onSubmit={onSubmit} className="grid gap-4">
         <PasswordField label="Current password" autoFocus />
         <NewPasswordFields />
         <FormMessage error={error} />
         <Buttons busy={busy} action="Change password" onClose={onClose} />
-      </form>
-    </AccountDialog>
-  );
-}
-
-export function SignInAgainDialog({ onClose }: DialogProps) {
-  const { signInAgain } = useVaultActions();
-  const { busy, error, onSubmit } = useForm(async (form) => {
-    await signInAgain(readText(form, "password"));
-    onClose();
-  });
-  return (
-    <AccountDialog title="Sign in again" text="Then your notes go online again. Everything on this device stays." onClose={onClose}>
-      <form onSubmit={onSubmit} className="grid gap-4">
-        <PasswordField autoFocus />
-        <FormMessage error={error} />
-        <Buttons busy={busy} action="Sign in" onClose={onClose} />
       </form>
     </AccountDialog>
   );

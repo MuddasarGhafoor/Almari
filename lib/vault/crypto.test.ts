@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import {
+  addPrivate,
   changePassword,
   createPin,
   createVault,
+  isPrivate,
   lockRecord,
   passwordKeys,
   pinProof,
   recoveryProof,
+  unlockPrivate,
   unlockRecord,
   unlockVault,
   unlockWithPin,
@@ -109,13 +112,66 @@ test("the recovery proof is the same for a carelessly typed key, and isn't the k
   await assert.rejects(unlockVault(vault.lock, { recoveryKey: vault.recoveryProof }), WrongSecretError);
 });
 
-test("a PIN opens the vault only together with the server's half", async () => {
-  const pin = await createPin(vault.raw, "4821");
-  assert.equal(await pinProof(pin.lock.half, "4821"), pin.proof);
-  assert.notEqual(await pinProof(pin.lock.half, "4822"), pin.proof);
-  assert.deepEqual((await unlockWithPin(pin.lock, pin.secret)).raw, vault.raw);
-  const other = await createPin(vault.raw, "4821");
+const hidden = (lock: VaultLock, secret: Parameters<typeof unlockPrivate>[1]) => unlockPrivate(lock, secret);
+
+test("the private key is another key, opened by the password and the recovery key", async () => {
+  const viaPassword = await hidden(vault.lock, { password: PASSWORD });
+  const viaRecovery = await hidden(vault.lock, { recoveryKey: vault.recoveryKey });
+  assert.deepEqual(viaPassword.raw, viaRecovery.raw);
+  assert.notDeepEqual(viaPassword.raw, vault.raw);
+  await assert.rejects(hidden(vault.lock, { password: PASSWORD + "x" }), WrongSecretError);
+});
+
+test("private notes can't be read with the key that stays on the device", async () => {
+  const { key } = await hidden(vault.lock, { password: PASSWORD });
+  const sealed = await lockRecord(key, "n1", note, true);
+  assert.ok(isPrivate(sealed) && !isPrivate(await lockRecord(vault.key, "n1", note)));
+  assert.deepEqual(await unlockRecord(key, "n1", sealed), note);
+  await assert.rejects(unlockRecord(vault.key, "n1", sealed));
+  // Not by calling it a normal note either.
+  await assert.rejects(unlockRecord(key, "n1", sealed.replace("p1.", "v1.")));
+  // The device also has the lock itself. Its key doesn't open that.
+  for (const byPassword of [vault.lock.private!.byPassword, vault.lock.private!.byRecovery]) {
+    const lock = { ...vault.lock, private: { byPassword, byRecovery: "" } };
+    await assert.rejects(hidden(lock, { wrappingKey: vault.key }), WrongSecretError);
+  }
+});
+
+test("a new password and recovery keep the private notes", async () => {
+  const { raw } = await hidden(vault.lock, { password: PASSWORD });
+  for (const secret of [{ password: PASSWORD }, { recoveryKey: vault.recoveryKey }]) {
+    const { lock } = await changePassword(vault.lock, secret, "a brand new password");
+    assert.deepEqual((await hidden(lock, { password: "a brand new password" })).raw, raw);
+    assert.deepEqual((await hidden(lock, { recoveryKey: vault.recoveryKey })).raw, raw);
+    await assert.rejects(hidden(lock, { password: PASSWORD }), WrongSecretError);
+  }
+});
+
+test("an account from before private notes gets a private key and a new recovery key", async () => {
+  const old = { ...vault.lock, private: undefined };
+  const sealed = await lockRecord(vault.key, "n1", note);
+  // A new password works before that too.
+  assert.equal((await changePassword(old, { password: PASSWORD }, "a brand new password")).lock.private, undefined);
+  const { wrappingKey } = await passwordKeys(PASSWORD, old);
+  const added = await addPrivate(old, { wrappingKey });
+  for (const secret of [{ password: PASSWORD }, { recoveryKey: added.recoveryKey }]) {
+    assert.deepEqual(await unlockRecord((await unlockVault(added.lock, secret)).key, "n1", sealed), note);
+    assert.deepEqual((await hidden(added.lock, secret)).raw, added.key.raw);
+  }
+  assert.equal(await recoveryProof(added.recoveryKey), added.recoveryProof);
+  await assert.rejects(unlockVault(added.lock, { recoveryKey: vault.recoveryKey }), WrongSecretError);
+});
+
+test("a PIN opens the private key, only with the server's half and the key of the device", async () => {
+  const { raw } = await hidden(vault.lock, { password: PASSWORD });
+  const pin = await createPin(vault.key, raw, "4821");
+  assert.equal(await pinProof(vault.key, pin.lock, "4821"), pin.proof);
+  assert.notEqual(await pinProof(vault.key, pin.lock, "4822"), pin.proof);
+  assert.deepEqual((await unlockWithPin(vault.key, pin.lock, pin.secret)).raw, raw);
+  const other = await createPin(vault.key, raw, "4821");
   assert.notEqual(other.proof, pin.proof);
-  await assert.rejects(unlockWithPin(pin.lock, other.secret), WrongSecretError);
-  await assert.rejects(createPin(vault.raw, "48a1"), /Not a PIN/);
+  await assert.rejects(unlockWithPin(vault.key, pin.lock, other.secret), WrongSecretError);
+  // The server has `secret` and the locked PIN, but not the vault key.
+  await assert.rejects(unlockWithPin((await createVault(PASSWORD)).key, pin.lock, pin.secret));
+  await assert.rejects(createPin(vault.key, raw, "48a1"), /Not a PIN/);
 });

@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { createVault, lockRecord, unlockRecord } from "./crypto.ts";
+import { createVault, isPrivate, lockRecord, unlockRecord } from "./crypto.ts";
 import { applyChange, groupItems, mergeVersions, newNote, type Note, type VaultData, type VaultItem } from "./model.ts";
 import type { SyncReply } from "./protocol.ts";
-import { saveLocally, syncVault, type LocalRecord, type RecordStore } from "./sync.ts";
+import { saveLocally, syncVault, type LocalRecord, type RecordStore, type Update } from "./sync.ts";
 
 let key: CryptoKey;
+let privateKey: CryptoKey;
 before(async () => {
   key = (await createVault("correct horse battery")).key;
+  privateKey = (await createVault("another horse battery")).key;
 });
 
 /** The same rules as lib/server/sync.ts, in memory. */
@@ -53,9 +55,23 @@ function device(server: ReturnType<typeof fakeServer>) {
     queue = next.catch(() => {});
     return next;
   };
+  const show = (updates: Update[]) => {
+    for (const secret of [false, true]) {
+      const here = updates.filter((update) => update.private === secret && update.item);
+      const change = {
+        save: here.map((update) => update.item!),
+        remove: updates.filter((update) => !here.includes(update)).map((update) => update.id),
+      };
+      if (secret) self.hidden = applyChange(self.hidden, change);
+      else self.data = applyChange(self.data, change);
+    }
+  };
   const self = {
     records,
+    /** The private notes are open */
+    open: false,
     data: groupItems([]) as VaultData,
+    hidden: groupItems([]) as VaultData,
     copies: 0,
     note: (id: string) => self.data.notes.find((note) => note.id === id),
     titles: () => self.data.notes.map((note) => note.title).sort(),
@@ -64,6 +80,12 @@ function device(server: ReturnType<typeof fakeServer>) {
       const sealed = await Promise.all(items.map(async (item) => ({ id: item.id, sealed: await lockRecord(key, item.id, item) })));
       await exclusive(() => saveLocally(store, sealed));
     },
+    /** Saves in the private space, or moves there and back. */
+    put: async (item: Note, secret: boolean, moved = false) => {
+      show([{ id: item.id, private: secret, item }]);
+      const sealed = await lockRecord(secret ? privateKey : key, item.id, item, secret);
+      await exclusive(() => saveLocally(store, [{ id: item.id, sealed }], moved));
+    },
     remove: async (id: string) => {
       self.data = applyChange(self.data, { save: [], remove: [id] });
       await exclusive(() => saveLocally(store, [{ id, sealed: null }]));
@@ -71,11 +93,11 @@ function device(server: ReturnType<typeof fakeServer>) {
     sync: (send = server.send) =>
       syncVault({
         store,
-        key,
+        keys: () => ({ normal: key, private: self.open ? privateKey : null }),
         send,
         exclusive,
-        onChange: (change, copies) => {
-          self.data = applyChange(self.data, change);
+        onChange: (updates, copies) => {
+          show(updates);
           self.copies += copies;
         },
       }),
@@ -208,4 +230,120 @@ test("a folder renamed here and moved there keeps both", async () => {
   const { item } = mergeVersions(base, { ...base, name: "Code" }, { ...base, folderId: "links" });
   assert.deepEqual(item, { ...base, name: "Code", folderId: "links" });
   assert.deepEqual(await unlockRecord(key, "c", await lockRecord(key, "c", item)), item);
+});
+
+// --- Private notes ----------------------------------------------------------------------------
+
+const hiddenTitles = (side: ReturnType<typeof device>) => side.hidden.notes.map((item) => item.title).sort();
+const dirtyCount = (side: ReturnType<typeof device>) => [...side.records.values()].filter((record) => record.dirty).length;
+
+test("a private note goes to the other device while it's locked there, and shows nothing", async () => {
+  const { phone, laptop } = await twoDevices(note("Hello"));
+  phone.open = true;
+  await phone.put(note("Secret"), true);
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual(laptop.titles(), ["Hello"]);
+  assert.deepEqual(hiddenTitles(laptop), []);
+  assert.equal([...laptop.records.values()].filter((record) => record.sealed && isPrivate(record.sealed)).length, 1);
+});
+
+test("a note moved to private leaves the other device's normal notes, and nothing readable stays", async () => {
+  const hello = note("Hello");
+  const { server, phone, laptop } = await twoDevices(hello);
+  await phone.put(hello, true, true);
+  assert.equal(phone.records.get(hello.id)!.base, null);
+  // It is sent although the private notes are locked again.
+  await phone.sync();
+  await laptop.sync();
+  for (const side of [phone, laptop]) {
+    assert.deepEqual(side.titles(), []);
+    assert.ok(isPrivate(side.records.get(hello.id)!.sealed!));
+  }
+  assert.ok(isPrivate(server.rows.get(hello.id)!.sealed!));
+  assert.equal(server.rows.size, 1);
+
+  await phone.put(hello, false, true);
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual(laptop.titles(), ["Hello"]);
+});
+
+test("edited offline here, moved to private there: it stays private and no text is lost", async () => {
+  const hello = note("Hello", { body: "start" });
+  const { server, phone, laptop } = await twoDevices(hello);
+  await laptop.put(hello, true, true);
+  await laptop.sync();
+  await phone.save({ ...hello, body: "edited on the phone" });
+  await phone.sync();
+  // Gone from the phone's normal notes, and waiting instead of overwriting the private one.
+  assert.deepEqual(phone.titles(), []);
+  assert.ok(isPrivate(server.rows.get(hello.id)!.sealed!));
+  assert.equal(phone.records.get(hello.id)!.dirty, 1);
+  await phone.sync();
+
+  phone.open = laptop.open = true;
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual(phone.titles(), []);
+  assert.deepEqual(phone.hidden.notes.map((item) => item.body), ["edited on the phone"]);
+  assert.deepEqual(laptop.hidden.notes.map((item) => item.body), ["edited on the phone"]);
+  assert.equal(dirtyCount(phone), 0);
+  assert.ok([...server.rows.values()].every((row) => isPrivate(row.sealed!)));
+});
+
+test("a late save from an open note can't put a private note back", async () => {
+  const hello = note("Hello");
+  const { server, phone, laptop } = await twoDevices(hello);
+  await laptop.put(hello, true, true);
+  await laptop.sync();
+  await phone.sync();
+  await phone.save({ ...hello, title: "Hello again" });
+  await phone.sync();
+  assert.ok(isPrivate(server.rows.get(hello.id)!.sealed!));
+  phone.open = true;
+  await phone.sync();
+  assert.ok(hiddenTitles(phone).some((title) => title.startsWith("Hello again")));
+  assert.ok([...server.rows.values()].every((row) => isPrivate(row.sealed!)));
+  assert.equal(dirtyCount(phone), 0);
+});
+
+test("private notes changed on two devices wait for the key, without stopping the rest", async () => {
+  const secret = note("Secret", { body: "start" });
+  const { phone, laptop } = await twoDevices(note("Hello"));
+  phone.open = laptop.open = true;
+  await phone.put(secret, true);
+  await phone.sync();
+  await laptop.sync();
+  await phone.put({ ...secret, body: "phone" }, true);
+  await laptop.put({ ...secret, body: "laptop" }, true);
+  phone.open = false;
+  await laptop.sync();
+  await phone.save(note("Second"));
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual(laptop.titles(), ["Hello", "Second"]);
+  assert.equal(dirtyCount(phone), 1);
+
+  phone.open = true;
+  await phone.sync();
+  await laptop.sync();
+  for (const side of [phone, laptop]) {
+    assert.deepEqual(side.hidden.notes.map((item) => item.body).sort(), ["laptop", "phone"]);
+    assert.equal(dirtyCount(side), 0);
+  }
+});
+
+test("a private note deleted on one device goes from the other, also while locked", async () => {
+  const { phone, laptop } = await twoDevices(note("Hello"));
+  phone.open = true;
+  const secret = note("Secret");
+  await phone.put(secret, true);
+  await phone.sync();
+  await laptop.sync();
+  await phone.remove(secret.id);
+  await phone.sync();
+  await laptop.sync();
+  assert.equal(laptop.records.has(secret.id), false);
+  assert.deepEqual(laptop.titles(), ["Hello"]);
 });

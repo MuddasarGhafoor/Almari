@@ -6,6 +6,7 @@ import { sendAccountExistsEmail, sendCodeEmail } from "@/lib/server/email";
 import { PublicError } from "@/lib/server/errors";
 import { clearConfirmTries, clearSignInTries, enforceLimits, limits } from "@/lib/server/limits";
 import { prisma } from "@/lib/server/prisma";
+import type { Prisma } from "@/lib/generated/prisma/client";
 import { KDF } from "@/lib/vault/kdf";
 import type { Lock, RequestOf, SignedIn } from "@/lib/vault/protocol";
 
@@ -92,8 +93,11 @@ export async function prelogin({ email }: RequestOf<"prelogin">) {
 
 async function startSession(email: string, authKey: string): Promise<SignedIn> {
   const { user } = await auth.api.signInEmail({ body: { email, password: authKey }, headers: await headers() });
-  const vault = await prisma.vault.findUniqueOrThrow({ where: { userId: user.id }, select: { lock: true } });
-  return { userId: user.id, email: user.email, lock: vault.lock as Lock };
+  const vault = await prisma.vault.findUniqueOrThrow({
+    where: { userId: user.id },
+    select: { lock: true, privatePin: { select: { id: true, sealed: true } } },
+  });
+  return { userId: user.id, email: user.email, lock: vault.lock as Lock, pin: vault.privatePin };
 }
 
 export async function signIn({ email, authKey }: RequestOf<"sign-in">) {
@@ -142,12 +146,24 @@ export async function recoverFinish({ email, recoveryProof, authKey, lock }: Req
 
 async function savePassword(userId: string, authKey: string, lock: Lock, keepSession?: string) {
   const password = await (await auth.$context).password.hash(authKey);
-  await prisma.$transaction([
-    prisma.account.updateMany({ where: { userId, providerId: "credential" }, data: { password } }),
-    prisma.vault.update({ where: { userId }, data: { lock } }),
-    prisma.session.deleteMany({ where: { userId, id: keepSession && { not: keepSession } } }),
-  ]);
+  await prisma.$transaction(async (tx) => {
+    // The parts for the recovery key never change here. Others mean the device had an old copy,
+    // and saving that would lose the private key.
+    const now = await lockForUpdate(tx, userId);
+    if (now.byRecovery !== lock.byRecovery || now.private?.byRecovery !== lock.private?.byRecovery) throw outdated();
+    await tx.account.updateMany({ where: { userId, providerId: "credential" }, data: { password } });
+    await tx.vault.update({ where: { userId }, data: { lock } });
+    await tx.session.deleteMany({ where: { userId, id: keepSession && { not: keepSession } } });
+  });
 }
+
+async function lockForUpdate(tx: Prisma.TransactionClient, userId: string) {
+  const [vault] = await tx.$queryRaw<{ lock: Lock }[]>`select lock from vault where "userId" = ${userId} for update`;
+  if (!vault) throw new PublicError(404, "This account has no notes storage.");
+  return vault.lock;
+}
+
+const outdated = () => new PublicError(409, "Your account was changed on another device. Try again.");
 
 // --- Settings ---------------------------------------------------------------------------------
 
@@ -165,6 +181,18 @@ async function confirmPassword(authKey: string) {
 export async function changePassword({ authKey, newAuthKey, lock }: RequestOf<"change-password">) {
   const { userId, sessionId } = await confirmPassword(authKey);
   await savePassword(userId, newAuthKey, lock, sessionId);
+  return null;
+}
+
+/** For accounts from before private notes. The old recovery key stops working. */
+export async function addPrivate({ authKey, recoveryProof, lock }: RequestOf<"add-private">) {
+  const { userId } = await confirmPassword(authKey);
+  await prisma.$transaction(async (tx) => {
+    const now = await lockForUpdate(tx, userId);
+    // Never replace a private key: the private notes would be lost.
+    if (now.private || now.byPassword !== lock.byPassword) throw outdated();
+    await tx.vault.update({ where: { userId }, data: { lock, recoveryHash: sha256(recoveryProof) } });
+  });
   return null;
 }
 

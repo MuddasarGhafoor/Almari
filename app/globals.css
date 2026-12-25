@@ -126,6 +126,33 @@
 [data-dot-color="own"] { --dot: oklch(from var(--picked) min(l, 0.75) c h); }
 .dark [data-dot-color="own"] { --dot: oklch(from var(--picked) max(l, 0.55) c h); }
 
+/* While the private notes are open (vault-provider.tsx), everything is softly purple: chosen from pictures. */
+:root[data-private] {
+  --background: #f3f1fd;
+  --sidebar: #ece9fb;
+  --border: #ddd8f5;
+  --input: #cfc8f0;
+  --muted: #e8e4fa;
+  --secondary: #e8e4fa;
+  --accent: #dfdaf8;
+}
+.dark[data-private] {
+  --background: #17142a;
+  --sidebar: #1b1833;
+  --card: #201c3b;
+  --popover: #252044;
+  --border: rgb(255 255 255 / 10%);
+  --input: rgb(255 255 255 / 15%);
+  --muted: #2a254c;
+  --secondary: #2a254c;
+  --accent: #2f2958;
+}
+
+/* Private notes in the background (auto-lock.ts). Not `visibility`: that would take the cursor out of the note. */
+[data-covered] body {
+  opacity: 0;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

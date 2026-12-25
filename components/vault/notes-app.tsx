@@ -12,13 +12,14 @@ import { NoteEditor } from "@/components/vault/note-editor";
 import { NoteGrid } from "@/components/vault/note-grid";
 import { PhoneBar } from "@/components/vault/phone-bar";
 import { usePlaceActions } from "@/components/vault/place-actions";
+import { usePrivateLock } from "@/components/vault/private-door";
 import { CategoriesPage, FoldersPage, Message, PlaceHeader } from "@/components/vault/place-pages";
 import { SelectionBar, useSelection, useSelectionBox } from "@/components/vault/selection";
 import { Sidebar } from "@/components/vault/sidebar";
 import { SyncBanner, SyncButton } from "@/components/vault/sync-status";
 import { TestNotesBanner } from "@/components/vault/test-notes";
 import { closeNote, openNote, usePlace, viewKey } from "@/components/vault/use-place";
-import { useSyncState, useVault, useVaultActions } from "@/components/vault/vault-provider";
+import { useSyncState, useVault } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
 import { isOnlyLinks, SHARE_MARK, sharedNote } from "@/lib/vault/links";
 import {
@@ -37,8 +38,8 @@ const PAGE_NAMES = { all: "Notes", archive: "Archive", trash: "Trash", folders: 
 const NO_NOTES: View["name"][] = ["folder", "folders", "categories"];
 
 export function NotesApp() {
-  const { data, commit } = useVault();
-  const { lockNow } = useVaultActions();
+  const { data, commit, isPrivate } = useVault();
+  const lock = usePrivateLock();
   const { view: asked, noteId } = usePlace();
   const [query, setQuery] = useState("");
   /** A new note, until its first words are saved */
@@ -156,14 +157,29 @@ export function NotesApp() {
             <SelectionBar notes={selection.selected} onClear={selection.clear} onDeleteForever={askDeleteForever} />
           ) : (
             <>
-              <LogoMark className="mr-2 md:hidden" />
+              {isPrivate ? (
+                <p
+                  data-slide
+                  className="mr-2 flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-brand/20 text-[13px] font-medium text-[#5146b5] max-md:w-8 max-md:justify-center md:mr-3 md:pr-3 md:pl-2.5 dark:text-[#b9b2ff]"
+                >
+                  <Lock className="size-4" /> <span className="max-md:sr-only">Private</span>
+                </p>
+              ) : (
+                <LogoMark className="mr-2 md:hidden" />
+              )}
               <SearchField value={query} onChange={setQuery} />
               <SyncButton />
+              {/* On phones, the way in is in the menu, but the way back is always in sight. */}
+              {isPrivate && (
+                <Button variant="ghost" size="icon-lg" onClick={lock.run} aria-label={lock.label} title={lock.label} className="md:hidden">
+                  <lock.Icon />
+                </Button>
+              )}
               {/* On phones these are in the menu of the bottom bar. */}
               <div className="flex shrink-0 items-center gap-1 max-md:hidden">
                 <ThemeToggle />
-                <Button variant="ghost" size="icon-lg" onClick={lockNow} aria-label="Lock" title="Lock">
-                  <Lock />
+                <Button variant="ghost" size="icon-lg" onClick={lock.run} aria-label={lock.label} title={lock.label}>
+                  <lock.Icon />
                 </Button>
                 <AccountMenu />
               </div>
@@ -171,7 +187,7 @@ export function NotesApp() {
           )}
         </header>
         <SyncBanner />
-        <TestNotesBanner />
+        {!isPrivate && <TestNotesBanner />}
 
         <main onMouseDown={selectionBox.onMouseDown} className="flex flex-1 flex-col px-4 pt-5 pb-32 sm:px-6">
           <h1 className="sr-only">{searching ? "Search" : (place?.name ?? PAGE_NAMES[view.name as keyof typeof PAGE_NAMES])}</h1>

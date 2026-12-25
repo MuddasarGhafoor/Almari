@@ -1,9 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { CloudAlert, CloudCheck, CloudOff, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { SignInAgainDialog } from "@/components/vault/account-dialogs";
 import { useSyncNow, useSyncState, type SyncState } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +13,6 @@ const syncText = (sync: SyncState) =>
         syncing: "Saving",
         synced: "Everything is saved online",
         offline: "No internet. Changes are saved on this device.",
-        "signed-out": "Signed out. Changes are saved on this device.",
       }[sync.status];
 
 export function SyncText({ className }: { className?: string }) {
@@ -27,7 +24,6 @@ const ICONS = {
   syncing: RefreshCw,
   synced: CloudCheck,
   offline: CloudOff,
-  "signed-out": CloudAlert,
   problem: CloudAlert,
 };
 
@@ -62,27 +58,15 @@ export function SyncButton() {
 export function SyncBanner() {
   const sync = useSyncState();
   const { checking, syncNow } = useSyncNow();
-  const [signingIn, setSigningIn] = useState(false);
-  const needsHelp = sync.status === "signed-out" || sync.status === "problem" || sync.status === "offline";
+  if (sync.status !== "problem" && sync.status !== "offline") return null;
 
   return (
-    <>
-      {needsHelp && (
-        <div className="flex min-h-12 items-center gap-3 border-b bg-muted px-4 py-2 text-sm sm:px-6">
-          <CloudOff className="size-4 shrink-0 text-destructive" />
-          <SyncText className="min-w-0 flex-1" />
-          {sync.status === "signed-out" ? (
-            <Button variant="outline" onClick={() => setSigningIn(true)}>
-              Sign in again
-            </Button>
-          ) : (
-            <Button variant="outline" onClick={syncNow} disabled={checking}>
-              <RefreshCw className={cn(checking && "animate-spin motion-reduce:animate-none")} /> Retry
-            </Button>
-          )}
-        </div>
-      )}
-      {signingIn && <SignInAgainDialog onClose={() => setSigningIn(false)} />}
-    </>
+    <div className="flex min-h-12 items-center gap-3 border-b bg-muted px-4 py-2 text-sm sm:px-6">
+      <CloudOff className="size-4 shrink-0 text-destructive" />
+      <SyncText className="min-w-0 flex-1" />
+      <Button variant="outline" onClick={syncNow} disabled={checking}>
+        <RefreshCw className={cn(checking && "animate-spin motion-reduce:animate-none")} /> Retry
+      </Button>
+    </div>
   );
 }

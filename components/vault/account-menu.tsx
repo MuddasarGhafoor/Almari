@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { CircleUser, Import, KeyRound, LogOut, Grid3x3, Trash2 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -14,8 +13,7 @@ import {
 import { DeleteAccountDialog, PasswordDialog, PinDialog, SignOutDialog } from "@/components/vault/account-dialogs";
 import { KeepDialog } from "@/components/vault/keep-dialog";
 import { SyncText } from "@/components/vault/sync-status";
-import { useVaultActions, useVaultState } from "@/components/vault/vault-provider";
-import { ApiError, OfflineError } from "@/lib/vault/api";
+import { useVaultState } from "@/components/vault/vault-provider";
 
 const dialogs = {
   pin: PinDialog,
@@ -28,18 +26,10 @@ const dialogs = {
 /** What you can do with your account, for inside a dropdown menu. Show `dialogs` outside the menu. */
 export function useAccountMenu() {
   const state = useVaultState();
-  const { removePin } = useVaultActions();
   const [open, setOpen] = useState<keyof typeof dialogs | null>(null);
   if (state.status !== "open") return { items: null, dialogs: null };
   const { email, pin } = state.account;
   const Dialog = open && dialogs[open];
-
-  const onRemovePin = () =>
-    removePin().then(
-      () => toast.success("PIN removed. Your password opens your notes."),
-      (error) =>
-        toast.error(error instanceof ApiError || error instanceof OfflineError ? error.message : "Couldn't remove the PIN. Try again."),
-    );
 
   const items = (
     <>
@@ -48,12 +38,10 @@ export function useAccountMenu() {
         <SyncText className="text-xs text-muted-foreground" />
       </div>
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => setOpen("pin")}>
-        <Grid3x3 /> {pin ? "Change PIN" : "Set a PIN"}
-      </DropdownMenuItem>
+      {/* The first PIN is chosen behind the lock button. */}
       {pin && (
-        <DropdownMenuItem onClick={onRemovePin}>
-          <Grid3x3 /> Remove PIN
+        <DropdownMenuItem onClick={() => setOpen("pin")}>
+          <Grid3x3 /> Change PIN
         </DropdownMenuItem>
       )}
       <DropdownMenuItem onClick={() => setOpen("password")}>

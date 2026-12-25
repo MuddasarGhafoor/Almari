@@ -83,11 +83,21 @@ export function EmailField({ fixed, initial }: { fixed?: string; initial?: strin
   );
 }
 
-export function PasswordField({ label = "Password", autoFocus }: { label?: string; autoFocus?: boolean }) {
+/**
+ * `noAutofill` is for the private notes: a password saved in the browser would let anyone with this
+ * device in. Browsers ignore "off" for passwords, but never fill a code field.
+ */
+export function PasswordField({ label = "Password", autoFocus, noAutofill }: { label?: string; autoFocus?: boolean; noAutofill?: boolean }) {
   return (
     <div className="space-y-2">
       <Label htmlFor="password">{label}</Label>
-      <PasswordInput id="password" name="password" autoComplete="current-password" required autoFocus={autoFocus} />
+      <PasswordInput
+        id="password"
+        name="password"
+        autoComplete={noAutofill ? "one-time-code" : "current-password"}
+        required
+        autoFocus={autoFocus}
+      />
     </div>
   );
 }
