@@ -1,23 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { Archive, ChevronLeft, ChevronRight, CircleUser, Folder, Layers, Menu, Moon, NotebookText, Plus, Sun, Trash2, type LucideIcon } from "lucide-react";
-import { useTheme } from "@/components/theme-toggle";
+import { CircleCheck, Folder, Layers, NotebookText, Plus, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useAccountMenu } from "@/components/vault/account-menu";
 import { PAGE_COLORS, PaintedIcon } from "@/components/vault/colors";
-import { usePrivateLock } from "@/components/vault/private-door";
 import { goTo, viewKey } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
-import { pageOf, type View } from "@/lib/vault/model";
+import { pageOf, type PageName, type View } from "@/lib/vault/model";
 
 /** From one side of the round button to the other */
 const CURVE = "C12 .5 17 4 20 13C25 29 38 39 56 39C74 39 87 29 92 13C95 4 100 .5 112 .5";
@@ -28,7 +17,7 @@ const tabStyle = (isCurrent: boolean) =>
     isCurrent && "font-medium text-foreground",
   );
 
-/** Phones: the pages on both sides of the button for a new note, within reach of the thumb. */
+/** Phones: the pages on both sides of the button for something new, within reach of the thumb. */
 export function PhoneBar({ view, add, onGo }: { view: View; add: { label: string; run: () => void }; onGo: () => void }) {
   const { data } = useVault();
   const page = pageOf(data, view);
@@ -36,7 +25,7 @@ export function PhoneBar({ view, add, onGo }: { view: View; add: { label: string
     onGo();
     if (viewKey(target) !== viewKey(view)) goTo(target);
   };
-  const tab = (label: string, icon: LucideIcon, name: "all" | "folders" | "categories") => (
+  const tab = (label: string, icon: LucideIcon, name: PageName) => (
     <button type="button" aria-current={page === name ? "page" : undefined} onClick={() => go({ name })} className={tabStyle(page === name)}>
       <PaintedIcon icon={icon} color={PAGE_COLORS[name]} className="size-5" />
       {label}
@@ -48,7 +37,7 @@ export function PhoneBar({ view, add, onGo }: { view: View; add: { label: string
       <div className="flex">
         <div className="flex min-w-0 flex-1 border-t bg-background">
           {tab("Notes", NotebookText, "all")}
-          {tab("Folders", Folder, "folders")}
+          {tab("Tasks", CircleCheck, "tasks")}
         </div>
         <div className="relative w-28 shrink-0">
           {/* The bar curves around the button. */}
@@ -65,68 +54,11 @@ export function PhoneBar({ view, add, onGo }: { view: View; add: { label: string
           </Button>
         </div>
         <div className="flex min-w-0 flex-1 border-t bg-background">
+          {tab("Folders", Folder, "folders")}
           {tab("Categories", Layers, "categories")}
-          <PhoneMenu page={page} go={go} />
         </div>
       </div>
       <div className="h-[env(safe-area-inset-bottom)] bg-background" />
     </nav>
-  );
-}
-
-/** Everything you need less often. The account has its own page inside the menu. */
-function PhoneMenu({ page, go }: { page: View["name"]; go: (view: View) => void }) {
-  const lock = usePrivateLock();
-  const { theme, toggle } = useTheme();
-  const account = useAccountMenu();
-  const [open, setOpen] = useState(false);
-  const [inAccount, setInAccount] = useState(false);
-
-  return (
-    <>
-      <DropdownMenu
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (next) setInAccount(false);
-        }}
-      >
-        <DropdownMenuTrigger className={tabStyle(open || page === "archive" || page === "trash")}>
-          <Menu className="size-5" />
-          Menu
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" sideOffset={36} className="mr-2 w-60 **:data-[slot=dropdown-menu-item]:h-11 **:data-[slot=dropdown-menu-item]:gap-3 **:data-[slot=dropdown-menu-item]:px-2.5">
-          {inAccount ? (
-            <>
-              <DropdownMenuItem closeOnClick={false} onClick={() => setInAccount(false)}>
-                <ChevronLeft /> Account
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              {account.items}
-            </>
-          ) : (
-            <>
-              <DropdownMenuItem onClick={() => go({ name: "archive" })} className={cn(page === "archive" && "bg-accent font-medium")}>
-                <PaintedIcon icon={Archive} color={PAGE_COLORS.archive} /> Archive
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => go({ name: "trash" })} className={cn(page === "trash" && "bg-accent font-medium")}>
-                <PaintedIcon icon={Trash2} color={PAGE_COLORS.trash} /> Trash
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={toggle}>
-                {theme === "dark" ? <Sun /> : <Moon />} {theme === "dark" ? "Light mode" : "Dark mode"}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={lock.run}>
-                <lock.Icon /> {lock.label}
-              </DropdownMenuItem>
-              <DropdownMenuItem closeOnClick={false} onClick={() => setInAccount(true)}>
-                <CircleUser /> Account <ChevronRight className="ml-auto text-muted-foreground" />
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {account.dialogs}
-    </>
   );
 }

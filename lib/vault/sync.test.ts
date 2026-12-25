@@ -20,7 +20,7 @@ function fakeServer(pageSize = 1000) {
     const accepted: SyncReply["accepted"] = [];
     for (const { id, sealed, base } of changes) {
       const row = rows.get(id);
-      if (row && row.revision !== base) continue;
+      if (row && row.sealed !== null && row.revision !== base) continue;
       rows.set(id, { sealed, revision: ++latest });
       accepted.push({ id, revision: latest });
     }
@@ -176,6 +176,25 @@ test("editing wins from deleting, whoever is first", async () => {
     assert.deepEqual(phone.titles(), ["Still needed"]);
     assert.deepEqual(laptop.titles(), ["Still needed"]);
   }
+});
+
+test("a deletion that was already sent can be undone, and deleted again", async () => {
+  const hello = note("Hello");
+  const { phone, laptop } = await twoDevices(hello);
+  await phone.remove(hello.id);
+  await phone.sync();
+  await phone.save(hello);
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual([phone.titles(), laptop.titles()], [["Hello"], ["Hello"]]);
+
+  await phone.remove(hello.id);
+  await phone.sync();
+  await phone.save(hello);
+  await phone.remove(hello.id);
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual([phone.titles(), laptop.titles()], [[], []]);
 });
 
 test("typing while a save is on its way loses nothing", async () => {

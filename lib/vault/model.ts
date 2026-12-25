@@ -5,6 +5,7 @@
 
 import { findLinks, type Link } from "./links.ts";
 import { richToLines, richToText, type RichNode } from "./rich.ts";
+import type { Task, TaskCategory } from "./tasks.ts";
 
 export const NOTE_COLORS = ["none", "red", "orange", "yellow", "green", "teal", "blue", "purple", "gray"] as const;
 export type NoteColor = (typeof NOTE_COLORS)[number];
@@ -50,15 +51,23 @@ export type Note = {
   createdAt: number;
   updatedAt: number;
 };
-export type VaultItem = Folder | Category | Note;
+export type VaultItem = Folder | Category | Note | Task | TaskCategory;
 
-export type VaultData = { folders: Folder[]; categories: Category[]; notes: Note[] };
+export type VaultData = {
+  folders: Folder[];
+  categories: Category[];
+  notes: Note[];
+  /** Their rules are in tasks.ts */
+  tasks: Task[];
+  taskCategories: TaskCategory[];
+};
 /** One change to the vault: what to save and what to remove for good. */
 export type Change = { save: VaultItem[]; remove: string[] };
 
+export type PageName = "all" | "tasks" | "folders" | "categories" | "archive" | "trash";
 /** What the screen shows */
 export type View =
-  | { name: "all" | "archive" | "trash" | "folders" | "categories" }
+  | { name: PageName }
   | { name: "category" | "folder"; id: string };
 
 export const TRASH_DAYS = 30;
@@ -148,7 +157,7 @@ export function categoryOf(data: VaultData, note: Note): Category | null {
 }
 
 /** Which page of the menu you are on: a folder or category belongs to the page that lists it. */
-export function pageOf(data: VaultData, view: View): "all" | "archive" | "trash" | "folders" | "categories" {
+export function pageOf(data: VaultData, view: View): PageName {
   if (view.name === "folder") return "folders";
   if (view.name !== "category") return view.name;
   return data.categories.find((category) => category.id === view.id)?.folderId ? "folders" : "categories";
@@ -249,6 +258,7 @@ export const expiredNotes = (data: VaultData, now = Date.now()) =>
 
 /** Fields that only make sense together: half of one text and half of another would be nonsense. */
 const TEXT_FIELDS = ["title", "kind", "body", "rich", "items"];
+const WHEN_FIELDS = ["date", "time", "repeat", "repeatFrom"];
 
 /** Things older versions of the app didn't save yet count as null. */
 const equal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -263,7 +273,7 @@ export function mergeVersions(
   base: VaultItem | null,
   ours: VaultItem | null,
   theirs: VaultItem | null,
-): { item: VaultItem | null; copy?: Note } {
+): { item: VaultItem | null; copy?: Note | Task } {
   if (!ours || !theirs) return { item: ours ?? theirs };
 
   const get = (item: VaultItem | null, field: string) => (item as Record<string, unknown> | null)?.[field];
@@ -271,6 +281,14 @@ export function mergeVersions(
   const merged: Record<string, unknown> = { ...theirs };
   for (const field of Object.keys(ours)) {
     if (!TEXT_FIELDS.includes(field) && changed(ours, field)) merged[field] = get(ours, field);
+  }
+  if (ours.type === "task" && theirs.type === "task") {
+    if (WHEN_FIELDS.some((field) => changed(ours, field))) for (const field of WHEN_FIELDS) merged[field] = get(ours, field);
+    const conflict = ["title", "details"].some((field) => changed(ours, field) && changed(theirs, field) && !equal(get(ours, field), get(theirs, field)));
+    if (!conflict) return { item: merged as Task };
+    // The task keeps their words; ours become a task of their own.
+    const { title, details } = theirs;
+    return { item: { ...(merged as Task), title, details }, copy: { ...ours, id: newId(), title: `${ours.title} (other version)`.trim() } };
   }
   if (ours.type !== "note" || theirs.type !== "note") return { item: merged as VaultItem };
 
@@ -286,13 +304,23 @@ export function mergeVersions(
 
 export function applyChange(data: VaultData, change: Change): VaultData {
   const gone = new Set([...change.remove, ...change.save.map((item) => item.id)]);
-  return groupItems([...data.folders, ...data.categories, ...data.notes].filter((item) => !gone.has(item.id)).concat(change.save));
+  return groupItems(allItems(data).filter((item) => !gone.has(item.id)).concat(change.save));
 }
+
+export const allItems = (data: VaultData): VaultItem[] => [
+  ...data.folders,
+  ...data.categories,
+  ...data.notes,
+  ...data.tasks,
+  ...data.taskCategories,
+];
 
 export function groupItems(items: VaultItem[]): VaultData {
   return {
     folders: items.filter((item) => item.type === "folder"),
     categories: items.filter((item) => item.type === "category"),
     notes: items.filter((item) => item.type === "note"),
+    tasks: items.filter((item) => item.type === "task"),
+    taskCategories: items.filter((item) => item.type === "task-category"),
   };
 }

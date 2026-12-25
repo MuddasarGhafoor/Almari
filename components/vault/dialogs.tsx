@@ -25,10 +25,12 @@ export type NameRequest = {
   name?: string;
   color?: PlaceColor;
   onSave: (name: string, color: PlaceColor) => void;
+  /** Adds a Delete button. Only for what can be undone. */
+  onDelete?: () => void;
 };
 export type ConfirmRequest = { title: string; text: string; action: string; onConfirm: () => void };
 
-/** Asks for a folder's or category's name and color. */
+/** Asks for the name and color of a folder or category. */
 export function NameDialog({ request, onClose }: { request: NameRequest; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [color, setColor] = useState<PlaceColor>(request.color ?? "none");
@@ -71,6 +73,19 @@ export function NameDialog({ request, onClose }: { request: NameRequest; onClose
             <PlaceColorPicker value={color} onChange={setColor} />
           </div>
           <DialogFooter>
+            {request.onDelete && (
+              <Button
+                type="button"
+                variant="destructive"
+                className="sm:mr-auto"
+                onClick={() => {
+                  request.onDelete?.();
+                  onClose();
+                }}
+              >
+                Delete
+              </Button>
+            )}
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>

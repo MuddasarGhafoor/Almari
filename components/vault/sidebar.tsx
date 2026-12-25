@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, Folder as FolderIcon, Layers, NotebookText, PanelLeftClose, PanelLeftOpen, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, CircleCheck, Folder as FolderIcon, Layers, NotebookText, PanelLeftClose, PanelLeftOpen, Trash2, type LucideIcon } from "lucide-react";
 import { LogoMark } from "@/components/logo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PAGE_COLORS, PaintedIcon } from "@/components/vault/colors";
@@ -11,6 +11,7 @@ import { useVault } from "@/components/vault/vault-provider";
 import { appName } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { categoriesIn, notesIn, pageOf, type NoteColor, type View } from "@/lib/vault/model";
+import { openTasks } from "@/lib/vault/tasks";
 
 const STORAGE_KEY = "sidebar";
 
@@ -61,6 +62,7 @@ export function Sidebar({ current }: { current: View }) {
         <nav aria-label="Places" className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
           <div className="space-y-0.5 p-2">
             {row("Notes", NotebookText, "all", notesIn(data, { name: "all" }).length)}
+            {row("Tasks", CircleCheck, "tasks", openTasks(data).length)}
             {row("Folders", FolderIcon, "folders", data.folders.length)}
             {row("Categories", Layers, "categories", categoriesIn(data, null).length)}
             {row("Archive", Archive, "archive", notesIn(data, { name: "archive" }).length)}

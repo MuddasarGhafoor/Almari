@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Lock, Plus, Search, X } from "lucide-react";
 import { LogoMark } from "@/components/logo";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { AccountMenu } from "@/components/vault/account-menu";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/vault/dialogs";
@@ -17,8 +16,10 @@ import { CategoriesPage, FoldersPage, Message, PlaceHeader } from "@/components/
 import { SelectionBar, useSelection, useSelectionBox } from "@/components/vault/selection";
 import { Sidebar } from "@/components/vault/sidebar";
 import { SyncBanner, SyncButton } from "@/components/vault/sync-status";
+import { TaskEditor } from "@/components/vault/task-editor";
+import { TaskList, TasksPage } from "@/components/vault/tasks-page";
 import { TestNotesBanner } from "@/components/vault/test-notes";
-import { closeNote, openNote, usePlace, viewKey } from "@/components/vault/use-place";
+import { closeNote, goTo, openNote, openTask, usePlace, viewKey } from "@/components/vault/use-place";
 import { useSyncState, useVault } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
 import { isOnlyLinks, SHARE_MARK, sharedNote } from "@/lib/vault/links";
@@ -31,19 +32,21 @@ import {
   type VaultData,
   type View,
 } from "@/lib/vault/model";
+import { newTask, searchTasks, type Task } from "@/lib/vault/tasks";
 
-const PAGE_NAMES = { all: "Notes", archive: "Archive", trash: "Trash", folders: "Folders", categories: "Categories" };
+const PAGE_NAMES = { all: "Notes", tasks: "Tasks", folders: "Folders", categories: "Categories", archive: "Archive", trash: "Trash" };
 
-/** Pages that show folders or categories instead of notes */
-const NO_NOTES: View["name"][] = ["folder", "folders", "categories"];
+/** Pages that show something else than notes */
+const NO_NOTES: View["name"][] = ["folder", "folders", "categories", "tasks"];
 
 export function NotesApp() {
   const { data, commit, isPrivate } = useVault();
   const lock = usePrivateLock();
-  const { view: asked, noteId } = usePlace();
+  const { view: asked, noteId, taskId } = usePlace();
   const [query, setQuery] = useState("");
   /** A new note, until its first words are saved */
   const [fresh, setFresh] = useState<Note | null>(null);
+  const [freshTask, setFreshTask] = useState<Task | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
 
   const view = useMemo(() => existingView(data, asked), [data, asked]);
@@ -61,9 +64,11 @@ export function NotesApp() {
     () => (searching ? searchNotes(data, query) : NO_NOTES.includes(view.name) ? [] : notesIn(data, view)),
     [data, view, searching, query],
   );
+  const foundTasks = useMemo(() => (searching ? searchTasks(data, query) : []), [data, searching, query]);
   const selection = useSelection(notes, searching ? "search" : viewKey(view));
   const selectionBox = useSelectionBox(selection);
   const opened = noteId ? (data.notes.find((note) => note.id === noteId) ?? (fresh?.id === noteId ? fresh : null)) : null;
+  const openedTask = taskId ? (data.tasks.find((task) => task.id === taskId) ?? (freshTask?.id === taskId ? freshTask : null)) : null;
 
   // Dragging makes no sense in results, or in the trash, which is sorted by day.
   const hasOwnOrder = !searching && view.name !== "trash";
@@ -85,6 +90,11 @@ export function NotesApp() {
     const note = newNote(categoryId);
     setFresh(note);
     openNote(note.id);
+  };
+  const addTask = () => {
+    const task = newTask();
+    setFreshTask(task);
+    openTask(task.id);
   };
   /** Saves right away, then opens it, to pick a category or write something with it. */
   const addShared = (shared: Parameters<typeof sharedNote>[0]) => {
@@ -128,7 +138,9 @@ export function NotesApp() {
       ? { label: "New category", run: () => places.addCategory(folder) }
       : !searching && view.name === "folders"
         ? { label: "New folder", run: places.addFolder }
-        : { label: "New note", run: addNote };
+        : !searching && view.name === "tasks"
+          ? { label: "New task", run: addTask }
+          : { label: "New note", run: addNote };
 
   const openedId = opened?.id;
   const clearSelection = selection.clear;
@@ -158,42 +170,40 @@ export function NotesApp() {
           ) : (
             <>
               {isPrivate ? (
-                <p
+                // Shows where you are, and is the short way back.
+                <button
                   data-slide
-                  className="mr-2 flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-brand/20 text-[13px] font-medium text-[#5146b5] max-md:w-8 max-md:justify-center md:mr-3 md:pr-3 md:pl-2.5 dark:text-[#b9b2ff]"
+                  type="button"
+                  onClick={lock.run}
+                  aria-label={lock.label}
+                  title={lock.label}
+                  className="mr-2 flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-brand/20 text-[13px] font-medium text-[#5146b5] outline-none hover:bg-brand/30 focus-visible:ring-3 focus-visible:ring-ring/50 max-md:w-8 max-md:justify-center md:mr-3 md:pr-3 md:pl-2.5 dark:text-[#b9b2ff]"
                 >
                   <Lock className="size-4" /> <span className="max-md:sr-only">Private</span>
-                </p>
+                </button>
               ) : (
                 <LogoMark className="mr-2 md:hidden" />
               )}
               <SearchField value={query} onChange={setQuery} />
               <SyncButton />
-              {/* On phones, the way in is in the menu, but the way back is always in sight. */}
-              {isPrivate && (
-                <Button variant="ghost" size="icon-lg" onClick={lock.run} aria-label={lock.label} title={lock.label} className="md:hidden">
-                  <lock.Icon />
-                </Button>
-              )}
-              {/* On phones these are in the menu of the bottom bar. */}
-              <div className="flex shrink-0 items-center gap-1 max-md:hidden">
-                <ThemeToggle />
-                <Button variant="ghost" size="icon-lg" onClick={lock.run} aria-label={lock.label} title={lock.label}>
-                  <lock.Icon />
-                </Button>
-                <AccountMenu />
-              </div>
+              <AccountMenu
+                onGo={(name) => {
+                  setQuery("");
+                  if (view.name !== name) goTo({ name });
+                }}
+              />
             </>
           )}
         </header>
         <SyncBanner />
         {!isPrivate && <TestNotesBanner />}
 
-        <main onMouseDown={selectionBox.onMouseDown} className="flex flex-1 flex-col px-4 pt-5 pb-32 sm:px-6">
+        <main onMouseDown={!searching && view.name === "tasks" ? undefined : selectionBox.onMouseDown} className="flex flex-1 flex-col px-4 pt-5 pb-32 sm:px-6">
           <h1 className="sr-only">{searching ? "Search" : (place?.name ?? PAGE_NAMES[view.name as keyof typeof PAGE_NAMES])}</h1>
           {searching && (
             <p role="status" className="sr-only">
               {notes.length === 1 ? "1 note found" : `${notes.length} notes found`}
+              {foundTasks.length > 0 && (foundTasks.length === 1 ? ", 1 task" : `, ${foundTasks.length} tasks`)}
             </p>
           )}
           {!searching && place && <PlaceHeader place={place} places={places} />}
@@ -203,15 +213,23 @@ export function NotesApp() {
             </Button>
           )}
 
-          {!searching && view.name === "folders" ? (
+          {foundTasks.length > 0 && (
+            <div className={cn("mx-auto w-full max-w-4xl", notes.length > 0 && "mb-6")}>
+              <TaskList tasks={foundTasks} />
+            </div>
+          )}
+
+          {!searching && view.name === "tasks" ? (
+            <TasksPage />
+          ) : !searching && view.name === "folders" ? (
             <FoldersPage places={places} />
           ) : folder || (!searching && view.name === "categories") ? (
             <CategoriesPage folder={folder} places={places} />
-          ) : notes.length === 0 ? (
+          ) : notes.length === 0 && foundTasks.length > 0 ? null : notes.length === 0 ? (
             <EmptyMessage view={view} searching={searching} />
           ) : (
             sections.map((list, index) => (
-              <div key={list[0].pinned && hasOwnOrder ? "pinned" : "others"} className={cn(index > 0 && "mt-6 border-t pt-6")}>
+              <div key={list[0].pinned && hasOwnOrder ? "pinned" : "others"} className={cn(index > 0 && "mt-6", (index > 0 || foundTasks.length > 0) && "border-t pt-6")}>
                 <NoteGrid
                   notes={list}
                   canDrag={hasOwnOrder && !selection.active}
@@ -249,6 +267,7 @@ export function NotesApp() {
       <PhoneBar view={view} add={add} onGo={() => setQuery("")} />
 
       {opened && <NoteEditor key={opened.id} note={opened} onDeleteForever={() => askDeleteForever([opened.id])} />}
+      {openedTask && <TaskEditor key={openedTask.id} task={openedTask} />}
       {places.dialogs}
       {confirming && <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />}
     </div>
@@ -294,7 +313,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => event.key === "Escape" && clear()}
           placeholder="Search"
-          aria-label="Search notes"
+          aria-label="Search notes and tasks"
           autoComplete="off"
           enterKeyHint="search"
           className="h-10 w-full rounded-lg border border-input bg-card pr-10 pl-9 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"

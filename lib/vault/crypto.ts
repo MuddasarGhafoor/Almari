@@ -8,7 +8,7 @@ import { KDF, type KdfSettings } from "./kdf.ts";
  *   password ──Argon2id──► master ──HKDF──► wrapping key ─┐
  *                                                         ├─ each unlocks a copy of the vault key
  *   recovery key ───────────────────HKDF──► wrapping key ─┘
- *   vault key (random) ──AES-256-GCM──► every folder, category and note
+ *   vault key (random) ──AES-256-GCM──► every note, task, folder and category
  *
  * Private notes have a second random key, the private key. It is locked with the password and the
  * recovery key in the same way, and with the PIN. The vault key stays on a signed-in device, so

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { crc32, deflateRawSync } from "node:zlib";
 import { keepGroups, keepImport, readKeepFiles, readKeepNote, type KeepChoice } from "./keep.ts";
-import { applyChange, type Category, type VaultData } from "./model.ts";
+import { applyChange, groupItems, type Category } from "./model.ts";
 import { NotAZipError, zipEntries } from "./zip.ts";
 
-const empty: VaultData = { folders: [], categories: [], notes: [] };
+const empty = groupItems([]);
 const raw = (part: object) => ({
   color: "DEFAULT",
   isTrashed: false,

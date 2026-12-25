@@ -9,7 +9,7 @@ import type { View } from "@/lib/vault/model";
  * a link, so the server isn't told which folder or note was opened.
  */
 
-const PLAIN = ["all", "archive", "trash", "folders", "categories"] as const;
+const PLAIN = ["all", "tasks", "folders", "categories", "archive", "trash"] as const;
 
 export const viewKey = (view: View) => ("id" in view ? `${view.name}:${view.id}` : view.name);
 
@@ -82,26 +82,31 @@ export const listOf = (type: "folder" | "category"): View => ({ name: type === "
 
 let openedHere = false;
 
-export function openNote(id: string) {
+function openItem(kind: "note" | "task", id: string) {
   const params = new URLSearchParams(window.location.search);
-  params.set("note", id);
+  params.set(kind, id);
   push(params);
   openedHere = true;
 }
 
-/** Same as pressing Back, unless the page was opened with the note already showing. */
-export function closeNote() {
+/** Same as pressing Back, unless the page was opened with the note or task already showing. */
+function closeItem(kind: "note" | "task") {
   if (openedHere) {
     openedHere = false;
     window.history.back();
     return;
   }
   const params = new URLSearchParams(window.location.search);
-  params.delete("note");
+  params.delete(kind);
   push(params);
 }
 
-export function usePlace(): { view: View; noteId: string | null } {
+export const openNote = (id: string) => openItem("note", id);
+export const closeNote = () => closeItem("note");
+export const openTask = (id: string) => openItem("task", id);
+export const closeTask = () => closeItem("task");
+
+export function usePlace(): { view: View; noteId: string | null; taskId: string | null } {
   const params = useSearchParams();
   const category = params.get("category");
   const folder = params.get("folder");
@@ -111,5 +116,5 @@ export function usePlace(): { view: View; noteId: string | null } {
     if (folder) return { name: "folder", id: folder };
     return { name };
   }, [category, folder, name]);
-  return { view, noteId: params.get("note") };
+  return { view, noteId: params.get("note"), taskId: params.get("task") };
 }

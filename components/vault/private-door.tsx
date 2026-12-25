@@ -13,8 +13,11 @@ import { useVault, useVaultActions, useVaultState } from "@/components/vault/vau
 import { OfflineError } from "@/lib/vault/api";
 import { PIN_LENGTH, type VaultKey } from "@/lib/vault/crypto";
 import type { Note } from "@/lib/vault/model";
+import type { Task } from "@/lib/vault/tasks";
 
-const DoorContext = createContext<(notes?: Note[]) => void>(() => {});
+type Movable = Note | Task;
+
+const DoorContext = createContext<(notes?: Movable[]) => void>(() => {});
 
 /** The lock button: asks for the PIN and opens the private notes, or goes back to the normal ones. */
 export function usePrivateLock() {
@@ -31,14 +34,14 @@ export function useMoveSpace() {
   const knock = use(DoorContext);
   const { isPrivate, moveNotes } = useVault();
   return isPrivate
-    ? { label: "Move out of private", Icon: LockOpen, run: (notes: Note[]) => moveNotes(notes) }
-    : { label: "Move to private", Icon: Lock, run: (notes: Note[]) => knock(notes) };
+    ? { label: "Move out of private", Icon: LockOpen, run: (notes: Movable[]) => moveNotes(notes) }
+    : { label: "Move to private", Icon: Lock, run: (notes: Movable[]) => knock(notes) };
 }
 
 /** Shows the PIN screen over the notes, so they are as they were after going back. */
 export function PrivateDoor({ children }: { children: React.ReactNode }) {
-  const [asking, setAsking] = useState<{ notes?: Note[] } | null>(null);
-  const knock = useCallback((notes?: Note[]) => setAsking({ notes }), []);
+  const [asking, setAsking] = useState<{ notes?: Movable[] } | null>(null);
+  const knock = useCallback((notes?: Movable[]) => setAsking({ notes }), []);
   const close = useCallback(() => setAsking(null), []);
   return (
     <DoorContext value={knock}>
@@ -66,7 +69,7 @@ type Opened = Awaited<ReturnType<ReturnType<typeof useVaultActions>["privateByPa
  * PIN -> private notes. The first time, or when the PIN is gone or there is no internet: the
  * password. With `notes`, these are moved in and the normal notes stay on the screen.
  */
-function DoorScreen({ notes, onClose }: { notes?: Note[]; onClose: () => void }) {
+function DoorScreen({ notes, onClose }: { notes?: Movable[]; onClose: () => void }) {
   const state = useVaultState();
   const { moveNotes } = useVault();
   const { refresh, privateByPassword, openPrivate, setPin } = useVaultActions();

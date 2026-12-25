@@ -38,7 +38,9 @@ export async function sync({ since, changes }: RequestOf<"sync">): Promise<SyncR
       );
       const saved = changes.filter((change) => {
         const current = existing.get(change.id);
-        return !current || current.revision === change.base;
+        // Size 0 = deleted. Devices forget what they deleted, so undoing that comes without its revision.
+        // Nothing can get lost: there is no other version to combine it with.
+        return !current || current.size === 0 || current.revision === change.base;
       });
 
       const rows = saved.map((change, index) => ({

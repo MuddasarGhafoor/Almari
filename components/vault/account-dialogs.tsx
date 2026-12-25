@@ -134,7 +134,7 @@ export function DeleteAccountDialog({ onClose }: DialogProps) {
   return (
     <AccountDialog
       title="Delete your account?"
-      text="Every folder, category and note is deleted on all your devices, right away. This can't be undone."
+      text="Every note, task, folder and category is deleted on all your devices, right away. This can't be undone."
       onClose={onClose}
     >
       <form onSubmit={onSubmit} className="grid gap-4">

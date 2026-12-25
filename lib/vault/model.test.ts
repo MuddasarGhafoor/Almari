@@ -189,15 +189,7 @@ test("notes saved before formatting existed don't count as changed", () => {
 });
 
 test("a folder or category belongs to the page that lists it", () => {
-  const base = { createdAt: 1, type: "category" as const };
-  const data = {
-    folders: [{ type: "folder" as const, id: "links", name: "Links", createdAt: 1 }],
-    categories: [
-      { ...base, id: "tech", name: "Tech", folderId: "links" },
-      { ...base, id: "hooks", name: "Hooks", folderId: null },
-    ],
-    notes: [],
-  };
+  const data = groupItems([folder("links", "Links"), category("tech", "Tech", "links"), category("hooks", "Hooks", null)]);
   assert.equal(pageOf(data, { name: "folder", id: "links" }), "folders");
   assert.equal(pageOf(data, { name: "category", id: "tech" }), "folders");
   assert.equal(pageOf(data, { name: "category", id: "hooks" }), "categories");

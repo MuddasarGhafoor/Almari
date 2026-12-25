@@ -25,6 +25,7 @@ import {
 } from "@/lib/vault/crypto";
 import { applyChange, expiredNotes, groupItems, type Change, type Note, type VaultData, type VaultItem } from "@/lib/vault/model";
 import { MAX_SEALED, type SignedIn } from "@/lib/vault/protocol";
+import type { Task } from "@/lib/vault/tasks";
 import {
   clearAccount,
   exclusive,
@@ -85,7 +86,7 @@ type OpenVault = {
   isPrivate: boolean;
   commit: (change: Partial<Change>) => void;
   /** To the other space. Moving into the private notes needs their key. */
-  moveNotes: (notes: Note[], privateKey?: CryptoKey) => void;
+  moveNotes: (notes: (Note | Task)[], privateKey?: CryptoKey) => void;
   /** Tells when another device or tab changed an item. */
   watch: (id: string, listener: (item: VaultItem) => void) => () => void;
 };
@@ -472,7 +473,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
               tell({ ids: updates.map((update) => update.id) });
               if (stopped) return;
               show(updates);
-              if (copies > 0) toast("A note was changed on two devices. Both versions are kept.");
+              if (copies > 0) toast("Something was changed on two devices. Both versions are kept.");
             },
           }),
         );
@@ -552,7 +553,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         })
         .catch((error) => {
           if (error instanceof TooLongError) {
-            toast.error("This note is too long to save. Move part of it to another note.");
+            toast.error("This is too long to save. Move part of it to another note.");
             return;
           }
           console.error("[vault] Could not save.", error);
@@ -576,10 +577,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   );
 
   const moveNotes = useCallback(
-    (notes: Note[], given?: CryptoKey) => {
+    (notes: (Note | Task)[], given?: CryptoKey) => {
       const secret = isPrivateOpen ? spaceKey : given;
       if (!key || !secret || notes.length === 0) return;
-      const move = (list: Note[], toPrivate: boolean) => write(toPrivate ? secret : key, toPrivate, { save: list }, true);
+      const move = (list: (Note | Task)[], toPrivate: boolean) => write(toPrivate ? secret : key, toPrivate, { save: list }, true);
       // Each space has its own categories.
       move(notes.map((note) => ({ ...note, categoryId: null })), !isPrivateOpen);
       const what = notes.length > 1 ? `${notes.length} notes moved` : "Moved";

@@ -15,7 +15,7 @@ const dotProps = (color: PlaceColor) =>
   isOwn(color) ? { "data-dot-color": "own", style: { "--picked": color } as React.CSSProperties } : { "data-dot-color": color, style: undefined };
 
 /** The icon of each page has its own color, the same everywhere. */
-export const PAGE_COLORS = { all: "orange", folders: "blue", categories: "purple", archive: "green", trash: "red" } as const;
+export const PAGE_COLORS = { all: "orange", tasks: "teal", folders: "blue", categories: "purple", archive: "green", trash: "red" } as const;
 
 /** An icon in the color of its page, folder or category, gray if it has none. */
 export function PaintedIcon({ icon: Icon, color, className }: { icon: LucideIcon; color: PlaceColor | undefined; className?: string }) {

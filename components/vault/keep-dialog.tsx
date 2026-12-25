@@ -19,7 +19,7 @@ import { FormError, FormMessage, useWork } from "@/components/vault/form";
 import { goTo } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
 import { keepGroups, keepImport, readKeepFiles, sealedSize, type KeepChoice, type KeepExport, type KeepGroup } from "@/lib/vault/keep";
-import { newId, sortedFolders, type Folder } from "@/lib/vault/model";
+import { allItems, newId, sortedFolders, type Folder } from "@/lib/vault/model";
 import { MAX_VAULT_BYTES } from "@/lib/vault/protocol";
 import { NotAZipError } from "@/lib/vault/zip";
 
@@ -126,7 +126,7 @@ function CheckLabels({ file, groups, onClose }: { file: KeepExport; groups: Keep
 
   const onImport = () => {
     const change = keepImport(file.notes, groups, choices);
-    const size = [...data.folders, ...data.categories, ...data.notes, ...change.save].reduce((sum, item) => sum + sealedSize(item), 0);
+    const size = [...allItems(data), ...change.save].reduce((sum, item) => sum + sealedSize(item), 0);
     if (size > MAX_VAULT_BYTES) return setError("These notes need more space than your account has. Untick some labels.");
     commit({ save: change.save });
     onClose();

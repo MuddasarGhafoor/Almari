@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { EditorContent } from "@tiptap/react";
 import {
   Archive,
@@ -30,6 +30,7 @@ import { noteActions } from "@/components/vault/note-actions";
 import { PlaceMenu } from "@/components/vault/place-menu";
 import { useMoveSpace } from "@/components/vault/private-door";
 import { FormatBar, useNoteTextEditor } from "@/components/vault/rich-text";
+import { useDraft } from "@/components/vault/use-draft";
 import { closeNote } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
 import { cn } from "@/lib/utils";
@@ -37,7 +38,6 @@ import {
   categoryOf,
   editNote,
   isEmptyNote,
-  mergeVersions,
   newId,
   noteLinks,
   setLinkTitle,
@@ -45,75 +45,20 @@ import {
   type Note,
 } from "@/lib/vault/model";
 
-const SAVE_DELAY = 400;
-
 /** Opens one note. Changes save by themselves; a note left empty is removed. Use `key={note.id}`. */
 export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteForever: () => void }) {
-  const { data, commit, watch } = useVault();
-  const [draft, setDraft] = useState(note);
-  /** The version still to be saved, if any */
-  const unsaved = useRef<Note | null>(null);
-  /** The version we started from: last saved here, or last heard from another device */
-  const known = useRef(note);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const save = useRef(commit);
+  const { data, commit } = useVault();
+  const { draft, change, flush, forget } = useDraft(note);
   const [focusItem, setFocusItem] = useState<string | null>(null);
   const [formatting, setFormatting] = useState(false);
   /** The note's window: menus stay inside it */
   const [frame, setFrame] = useState<HTMLElement | null>(null);
 
-  useEffect(() => {
-    save.current = commit;
-  }, [commit]);
-
-  const flush = () => {
-    clearTimeout(timer.current);
-    if (unsaved.current) {
-      known.current = unsaved.current;
-      save.current({ save: [unsaved.current] });
-    }
-    unsaved.current = null;
-  };
-
-  // Another device or tab changed this note while it's open here.
-  useEffect(
-    () =>
-      watch(note.id, (theirs) => {
-        if (theirs.type !== "note") return;
-        const ours = unsaved.current;
-        const { item, copy } = ours ? mergeVersions(known.current, ours, theirs) : { item: theirs };
-        known.current = theirs;
-        if (ours) unsaved.current = item as Note;
-        if (copy) save.current({ save: [copy] });
-        setDraft(item as Note);
-      }),
-    [note.id, watch],
-  );
-
-  // Saves what's left when the note closes, also with Back or when the tab is put away.
-  useEffect(() => {
-    const onHide = () => {
-      if (document.visibilityState === "hidden") flush();
-    };
-    document.addEventListener("visibilitychange", onHide);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      flush();
-    };
-  }, []);
-
-  const change = (next: Note) => {
-    setDraft(next);
-    unsaved.current = next;
-    clearTimeout(timer.current);
-    timer.current = setTimeout(flush, SAVE_DELAY);
-  };
   const edit = (part: Partial<Note>) => change(editNote(draft, part));
 
   /** For actions that save the note themselves and then close it. */
   const finish = (action: () => void) => {
-    clearTimeout(timer.current);
-    unsaved.current = null;
+    forget();
     action();
     closeNote();
   };
